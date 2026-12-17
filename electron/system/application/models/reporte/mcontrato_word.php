@@ -206,6 +206,11 @@ class MContrato_word extends Model {
 	}
 
 	function sustituirPieza(&$piezas, $busca, $valor) {
+		$busca = (string) $busca;
+		$valor = (string) $valor;
+		if ($busca === '') {
+			return false;
+		}
 		$pos = strpos(implode('', $piezas), $busca);
 		if ($pos === false) {
 			return false;
@@ -486,7 +491,8 @@ class MContrato_word extends Model {
 			if ($valor === '' || $valor === null) {
 				continue;
 			}
-			$orden[] = array($busca, $valor, strlen($busca));
+			$busca = (string) $busca;
+			$orden[] = array($busca, (string) $valor, strlen($busca));
 		}
 		if (count($orden) === 0) {
 			return $xml;
