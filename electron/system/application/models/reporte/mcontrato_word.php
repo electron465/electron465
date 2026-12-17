@@ -331,7 +331,7 @@ class MContrato_word extends Model {
 		));
 		$xml = $this->reemplazar($xml, array(
 			'Suma total aceptada (12 cuotas mensuales de $16,00 USD c/u)' => 'Suma total aceptada (' . $cuotas . ' cuotas mensuales de $' . $this->usd($cuota) . ' USD c/u)',
-			'cada una de las doce (12) cuotas mensuales de dieciseises dólares ($16,00 USD)' => 'cada una de las ' . $cuotas . ' cuotas mensuales de ' . $this->usd($cuota) . ' dólares ($' . $this->usd($cuota) . ' USD)',
+			'cada una de las doce (12) cuotas mensuales de dieciseises dólares ($16,00 USD)' => 'cada una de las ' . $this->letrasCuotas($cuotas) . ' (' . $cuotas . ') cuotas mensuales de ' . $this->letrasDolares($cuota) . ' ($' . $this->usd($cuota) . ' USD)',
 			'durante 12 meses' => 'durante ' . $cuotas . ' meses',
 			'plazo fijo (12 meses)' => 'plazo fijo (' . $cuotas . ' meses)',
 			'12 Meses Consecutivos' => $cuotas . ' Meses Consecutivos',
@@ -371,6 +371,26 @@ class MContrato_word extends Model {
 		readfile($tmp);
 		@unlink($tmp);
 		exit;
+	}
+
+	function letrasCuotas($n) {
+		return $this->minusculas($this->letrasEntero((int) $n));
+	}
+
+	function letrasDolares($numero) {
+		$numero = round((float) $numero, 2);
+		$entero = (int) floor($numero + 0.00001);
+		$centavos = (int) round(($numero - $entero) * 100);
+		$texto = $this->minusculas($this->letrasEntero($entero));
+		if ($centavos > 0) {
+			$texto .= ' con ' . str_pad((string) $centavos, 2, '0', STR_PAD_LEFT) . '/100';
+		}
+		return $texto . ($entero === 1 && $centavos === 0 ? ' dólar' : ' dólares');
+	}
+
+	function minusculas($texto) {
+		$texto = strtolower($texto);
+		return strtr($texto, array('Á' => 'á', 'É' => 'é', 'Í' => 'í', 'Ó' => 'ó', 'Ú' => 'ú', 'Ü' => 'ü', 'Ñ' => 'ñ'));
 	}
 
 	function usd($numero) {
@@ -442,12 +462,15 @@ class MContrato_word extends Model {
 				$texto .= ' ';
 			}
 		}
-		if ($n >= 20) {
+		if ($n >= 30) {
 			$texto .= $decenas[(int) floor($n / 10)];
 			$resto = $n % 10;
 			if ($resto > 0) {
 				$texto .= ' Y ' . $unidades[$resto];
 			}
+		} else if ($n >= 20) {
+			$veinti = array(0 => 'VEINTE', 1 => 'VEINTIÚN', 2 => 'VEINTIDÓS', 3 => 'VEINTITRÉS', 4 => 'VEINTICUATRO', 5 => 'VEINTICINCO', 6 => 'VEINTISÉIS', 7 => 'VEINTISIETE', 8 => 'VEINTIOCHO', 9 => 'VEINTINUEVE');
+			$texto .= $veinti[$n - 20];
 		} else if ($n > 0) {
 			$texto .= $unidades[$n];
 		}
