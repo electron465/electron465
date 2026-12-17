@@ -182,13 +182,7 @@ class MContrato_word extends Model {
 			foreach ($textos as $nodo) {
 				$piezas[] = html_entity_decode($nodo[2], ENT_QUOTES, 'UTF-8');
 			}
-			$cambio = false;
-			foreach ($reemplazos as $busca => $valor) {
-				if ($this->sustituirPieza($piezas, $busca, $valor)) {
-					$cambio = true;
-				}
-			}
-			if (!$cambio) {
+			if (!$this->sustituirOriginal($piezas, $reemplazos)) {
 				return $bloque;
 			}
 			$i = 0;
@@ -203,6 +197,73 @@ class MContrato_word extends Model {
 			}, $bloque);
 		}, $xml);
 		return $resultado === null ? $xml : $resultado;
+	}
+
+	function sustituirOriginal(&$piezas, $reemplazos) {
+		$texto = implode('', $piezas);
+		$marcas = array();
+		foreach ($reemplazos as $busca => $valor) {
+			$busca = (string) $busca;
+			$valor = (string) $valor;
+			if ($busca === '') {
+				continue;
+			}
+			$desde = 0;
+			$largo = strlen($busca);
+			while (($pos = strpos($texto, $busca, $desde)) !== false) {
+				$marcas[] = array('pos' => $pos, 'fin' => $pos + $largo, 'valor' => $valor);
+				$desde = $pos + $largo;
+			}
+		}
+		if (count($marcas) === 0) {
+			return false;
+		}
+		usort($marcas, function ($a, $b) {
+			if ($a['pos'] !== $b['pos']) {
+				return $a['pos'] < $b['pos'] ? -1 : 1;
+			}
+			$largoA = $a['fin'] - $a['pos'];
+			$largoB = $b['fin'] - $b['pos'];
+			if ($largoA === $largoB) {
+				return 0;
+			}
+			return $largoA > $largoB ? -1 : 1;
+		});
+		$elegidas = array();
+		$hasta = -1;
+		foreach ($marcas as $marca) {
+			if ($marca['pos'] < $hasta) {
+				continue;
+			}
+			$elegidas[] = $marca;
+			$hasta = $marca['fin'];
+		}
+		usort($elegidas, function ($a, $b) {
+			return $a['pos'] > $b['pos'] ? -1 : 1;
+		});
+		foreach ($elegidas as $marca) {
+			$this->sustituirEn($piezas, $marca['pos'], $marca['fin'], $marca['valor']);
+		}
+		return true;
+	}
+
+	function sustituirEn(&$piezas, $pos, $fin, $valor) {
+		$cursor = 0;
+		$escrito = false;
+		foreach ($piezas as $k => $pieza) {
+			$largo = strlen($pieza);
+			$inicio = $cursor;
+			$cursor += $largo;
+			if ($cursor <= $pos || $inicio >= $fin) {
+				continue;
+			}
+			$desde = max(0, $pos - $inicio);
+			$hasta = min($largo, $fin - $inicio);
+			$prefijo = substr($pieza, 0, $desde);
+			$sufijo = substr($pieza, $hasta);
+			$piezas[$k] = $escrito ? $sufijo : ($prefijo . $valor . $sufijo);
+			$escrito = true;
+		}
 	}
 
 	function sustituirPieza(&$piezas, $busca, $valor) {
