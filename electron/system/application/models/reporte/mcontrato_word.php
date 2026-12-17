@@ -4,7 +4,7 @@
  */
 class MContrato_word extends Model {
 
-	function descargar($cedula) {
+	function descargar($cedula, $factura = null) {
 		$cedula = preg_replace('/\D/', '', (string) $cedula);
 		if ($cedula === '') {
 			show_error('Cédula inválida.', 400);
@@ -15,6 +15,7 @@ class MContrato_word extends Model {
 			show_error('No se encontró la persona.', 404);
 			return;
 		}
+		$cuando = $this->partesFecha($this->fechaContrato($cedula, $factura));
 		$plantilla = APPPATH . 'formatos/contrato_financiamiento.docx';
 		if (!is_file($plantilla)) {
 			show_error('No está la plantilla del contrato.', 500);
@@ -38,7 +39,18 @@ class MContrato_word extends Model {
 			return;
 		}
 		$xml = $zip->getFromName('word/document.xml');
-		$zip->addFromString('word/document.xml', $this->reemplazar($xml, $reemplazos));
+		$xml = $this->reemplazar($xml, $reemplazos);
+		$xml = $this->reemplazar($xml, array(
+			'anacmedina1194@gmail.com' => $persona['correo'],
+		));
+		if ($cuando['anio'] !== '') {
+			$xml = $this->llenar($xml, 'Se otorgan y firman', array(
+				'16' => $cuando['dia'],
+				'diciembre ' => $cuando['mes'] . ' ',
+				'2026.' => $cuando['anio'] . '.',
+			));
+		}
+		$zip->addFromString('word/document.xml', $xml);
 		$zip->close();
 
 		$nombre = 'contrato-' . $cedula . '.docx';
@@ -55,7 +67,7 @@ class MContrato_word extends Model {
 		$consulta = $this->db->query(
 			"SELECT p.documento_id, p.nacionalidad, p.primer_nombre, p.segundo_nombre,
 				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.calle,
-				p.avenida, p.sector, p.ciudad, p.ubicacion, i.nombre AS institucion
+				p.avenida, p.sector, p.ciudad, p.ubicacion, p.correo, i.nombre AS institucion
 			FROM t_personas p
 			LEFT JOIN t_institucion i ON i.id = p.insti
 			WHERE p.documento_id = " . (int) $cedula . " LIMIT 1"
@@ -84,7 +96,34 @@ class MContrato_word extends Model {
 			'cedula' => $this->cedula($row->nacionalidad, $row->documento_id),
 			'direccion' => $this->direccion($row),
 			'institucion' => $this->utf8($institucion),
+			'correo' => $this->utf8(trim((string) $row->correo)),
 		);
+	}
+
+	function fechaContrato($cedula, $factura) {
+		$factura = strtoupper(trim(strip_tags(urldecode((string) $factura))));
+		$factura = preg_replace('/[^A-Z0-9\-]/', '', $factura);
+		if ($factura !== '') {
+			$consulta = $this->db->query(
+				"SELECT MIN(fecha_solicitud) AS fecha FROM t_clientes_creditos
+				WHERE documento_id = " . (int) $cedula . "
+				AND numero_factura = '" . $factura . "'
+				AND fecha_solicitud > '1900-01-01'"
+			);
+			if ($consulta->num_rows() > 0 && $consulta->row()->fecha) {
+				return $consulta->row()->fecha;
+			}
+		}
+		$consulta = $this->db->query(
+			"SELECT fecha_solicitud AS fecha FROM t_clientes_creditos
+			WHERE documento_id = " . (int) $cedula . "
+			AND fecha_solicitud > '1900-01-01'
+			ORDER BY fecha_solicitud DESC LIMIT 1"
+		);
+		if ($consulta->num_rows() > 0) {
+			return $consulta->row()->fecha;
+		}
+		return '';
 	}
 
 	function cedula($nacionalidad, $numero) {

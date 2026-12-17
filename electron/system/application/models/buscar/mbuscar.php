@@ -288,7 +288,7 @@ class MBuscar extends Model {
 					"tipo" => "enlace",
 					"metodo" => 2,
 					"funcion" => "Descargar_Contrato",
-					"parametro" => "12",
+					"parametro" => "12,2",
 					"atributos" => "width:70px;text-align:center;",
 					"target" => "_blank" 
 			);
