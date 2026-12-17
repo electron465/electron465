@@ -14,3 +14,10 @@ electron/system/application/config/correo_ses.php
 *.log
 electron/error_log
 *_respaldo.php
+
+# Documentos locales. No forman parte del código.
+docs/Mensual noviembre 2026.xlsx
+docs/Mensual oct 2026.xlsx
+elgranlibro.docx
+screencapture-*.png
+electron/system/repository/txt/venezuela/Mensual oct 2026.xlsx

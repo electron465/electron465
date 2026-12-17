@@ -71,7 +71,6 @@
     </div>
 <!--Close login-wrapper -->
 </div>
-<div class="copyright">Cooperativa Electron | Grupo Electron</div>
 </div>
 </body>
 
