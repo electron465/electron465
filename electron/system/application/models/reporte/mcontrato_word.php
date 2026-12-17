@@ -693,12 +693,13 @@ class MContrato_word extends Model {
 
 	function negritaDatos($xml, $datos) {
 		$valores = array();
-		foreach (array('nombre', 'cedula', 'direccion', 'institucion', 'telefono', 'correo') as $clave) {
+		foreach (array('nombre', 'cedula', 'direccion', 'institucion', 'telefono', 'correo', 'rif') as $clave) {
 			$valor = isset($datos[$clave]) ? trim((string) $datos[$clave]) : '';
 			if (strlen($valor) >= 3) {
 				$valores[$valor] = $valor;
 			}
 		}
+		$valores['J-29837846-8'] = 'J-29837846-8';
 		if (count($valores) === 0) {
 			return $xml;
 		}
