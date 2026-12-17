@@ -1778,6 +1778,34 @@ class cooperativa extends Controller {
 		}
 		return $strContenido;
 	}
+	function leerIngresoMensual($valor) {
+		$bruto = trim(str_replace(array(' ', '$'), '', (string) $valor));
+		if ($bruto === '') {
+			return null;
+		}
+		if (strpos($bruto, ',') !== false && strpos($bruto, '.') !== false) {
+			$bruto = str_replace('.', '', $bruto);
+			$bruto = str_replace(',', '.', $bruto);
+		} else if (strpos($bruto, ',') !== false) {
+			$bruto = str_replace(',', '.', $bruto);
+		}
+		if (!is_numeric($bruto)) {
+			return null;
+		}
+		return round((float) $bruto, 3);
+	}
+
+	function asegurarIngresoMensual() {
+		$columna = $this->db->query("SHOW COLUMNS FROM t_personas LIKE 'ingreso_mensual'");
+		if ($columna && $columna->num_rows() > 0) {
+			return;
+		}
+		$modo = $this->db->query("SELECT @@SESSION.sql_mode AS modo")->row()->modo;
+		$this->db->query("SET SESSION sql_mode = ''");
+		$this->db->query("ALTER TABLE t_personas ADD COLUMN ingreso_mensual DECIMAL(15,3) NULL DEFAULT NULL");
+		$this->db->query("SET SESSION sql_mode = '" . $this->db->escape_str($modo) . "'");
+	}
+
 	public function Guardar_Cliente() {
 		$sMensaje = "Se realizo el registro del empleado solo sus datos basicos, recuerde incluirle algun contrato.";
 		$cedula = $_POST ['cedula'];
@@ -1803,6 +1831,8 @@ class cooperativa extends Controller {
 		$pin = $_POST ['pin'];
 		$monto_va = $_POST ['monto_vacaciones'];
 		$monto_ag = $_POST ['monto_aguinaldos'];
+		$ingreso_mensual = $this->leerIngresoMensual(isset($_POST['ingreso_mensual']) ? $_POST['ingreso_mensual'] : '');
+		$this->asegurarIngresoMensual();
 		
 		$pin = $_POST ['pin'];
 		
@@ -2000,6 +2030,8 @@ class cooperativa extends Controller {
 		$data_u ['monto_vacaciones'] = $monto_va;
 		$CPersona->monto_aguinaldos = $monto_ag;
 		$data_u ['monto_aguinaldos'] = $monto_ag;
+		$CPersona->ingreso_mensual = $ingreso_mensual;
+		$data_u ['ingreso_mensual'] = $ingreso_mensual;
 		$CPersona->insti = $insti;
 		$data_u ['insti'] = $insti;
 		

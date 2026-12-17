@@ -345,6 +345,7 @@ class MContrato_word extends Model {
 			show_error('No está la plantilla del anexo.', 500);
 			return;
 		}
+		$this->asegurarIngresoMensual();
 		$datos = $this->datosAnexo($cedula, $nomina);
 		if (!$datos) {
 			show_error('No se encontró la persona.', 404);
@@ -384,6 +385,7 @@ class MContrato_word extends Model {
 		$xml = $this->llenar($xml, 'Organismo / Institución', array(str_repeat('_', 40) => $datos['institucion']));
 		$xml = $this->llenar($xml, 'Cargo / Jerarquía:', array(str_repeat('_', 43) => $datos['cargo']));
 		$xml = $this->llenar($xml, 'Antigüedad:', array(str_repeat('_', 32) => $datos['antiguedad']));
+		$xml = $this->llenar($xml, 'IngresoMensual:', array(str_repeat('_', 30) => $datos['ingreso']));
 		$xml = $this->llenar($xml, 'Banco de Nómina:', array(str_repeat('_', 40) => $datos['banco']));
 		$xml = $this->llenar($xml, 'Cuenta (20', array(str_repeat('_', 43) => $datos['cuenta']));
 		$xml = $this->llenar($xml, 'capital neto solicitado', array(
@@ -568,13 +570,35 @@ class MContrato_word extends Model {
 		return $resultado === null ? $xml : $resultado;
 	}
 
+	function asegurarIngresoMensual() {
+		$columna = $this->db->query("SHOW COLUMNS FROM t_personas LIKE 'ingreso_mensual'");
+		if ($columna && $columna->num_rows() > 0) {
+			return;
+		}
+		$modo = $this->db->query("SELECT @@SESSION.sql_mode AS modo")->row()->modo;
+		$this->db->query("SET SESSION sql_mode = ''");
+		$this->db->query("ALTER TABLE t_personas ADD COLUMN ingreso_mensual DECIMAL(15,3) NULL DEFAULT NULL");
+		$this->db->query("SET SESSION sql_mode = '" . $this->db->escape_str($modo) . "'");
+	}
+
+	function ingresoTexto($valor) {
+		if ($valor === null || $valor === '') {
+			return '';
+		}
+		$numero = round((float) $valor, 2);
+		if ($numero <= 0) {
+			return '';
+		}
+		return number_format($numero, 2, ',', '.');
+	}
+
 	function datosAnexo($cedula, $nomina) {
 		$consulta = $this->db->query(
 			"SELECT p.documento_id, p.nacionalidad, p.primer_nombre, p.segundo_nombre,
 				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.calle,
 				p.avenida, p.sector, p.ciudad, p.ubicacion, p.telefono, p.celular, p.correo,
 				p.rif, p.estado_civil, p.fecha_nacimiento, p.cargo_actual, p.fecha_ingreso,
-				p.banco_1, p.cuenta_1, p.titular, i.nombre AS institucion
+				p.banco_1, p.cuenta_1, p.titular, p.ingreso_mensual, i.nombre AS institucion
 			FROM t_personas p
 			LEFT JOIN t_institucion i ON i.id = p.insti
 			WHERE p.documento_id = " . (int) $cedula . " LIMIT 1"
@@ -624,6 +648,7 @@ class MContrato_word extends Model {
 			'institucion' => $this->utf8($institucion),
 			'cargo' => $this->utf8(trim((string) $row->cargo_actual)),
 			'antiguedad' => $this->antiguedad($row->fecha_ingreso),
+			'ingreso' => $this->ingresoTexto($row->ingreso_mensual),
 			'banco' => $this->utf8($banco),
 			'cuenta' => $this->utf8(trim((string) $row->cuenta_1)),
 			'condicion' => $condicion,

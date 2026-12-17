@@ -364,6 +364,12 @@ class CPersonas extends Model {
 	var $monto_aguinaldos = "";
 
 	/**
+	 * Ingreso mensual del cliente
+	 * @var float
+	 */
+	var $ingreso_mensual = null;
+
+	/**
 	 * CARGO QUE OCUPABA ANTERIORMENTE
 	 *
 	 * @var string

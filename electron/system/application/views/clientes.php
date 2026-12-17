@@ -1,7 +1,7 @@
 <html>
 <head>
 	<?php $this->load->view("incluir/cabezera.php");?>
-	<script type="text/javascript" src="<?php echo __JSVIEW__ ?>view/clientes.js"></script>	
+	<script type="text/javascript" src="<?php echo __JSVIEW__ ?>view/clientes.js?v=20261217"></script>	
 </head>
 <body>
 	<div id="cabecera"><br>

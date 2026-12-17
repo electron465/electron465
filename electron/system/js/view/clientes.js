@@ -282,7 +282,8 @@ function btnGuardar() {
 			+ '&sexo=' + $("#txtSexo").val() + '&edocivil=' + $("#txtEdocivil").val() 
 			+ '&direccionh=' + $("#txtDireccionH").val() + '&direcciont=' + $("#txtDireccionT").val() + '&direcciont2=' + $("#txtDireccionT2").val()
                 + '&telefono=' + $("#txtTelefono").val() + '|'+$("#txtTelefonoh").val()+'&nacionalidad=' + $("#txtNacionalidad").val()
-			+ '&ciudad=' + $("#txtCiudad").val() + '&cargo=' + $("#txtCargo").val() 
+			+ '&ciudad=' + $("#txtCiudad").val() + '&cargo=' + $("#txtCargo").val()
+			+ '&ingreso_mensual=' + $("#txtIngresoMensual").val() 
 			+ '&dia=' + $("#txtDiaNacimiento").val() + '&mes=' + $("#txtMesNacimiento").val() + '&ano=' + $("#txtAnoNacimiento").val() 
 			+ '&diaIng=' + $("#txtDiaI").val() + '&mesIng=' + $("#txtMesI").val() + '&anoIng=' + $("#txtAnoI").val() 
 			+ '&ubicacionactual=' + $("#txtUbicacion").val() + '&banco_1=' + $("#txtbanco_1").val() 
@@ -360,6 +361,7 @@ function Limpiar_Cliente() {
 	$("#txtAnoNacimiento").val('A&ntilde;o:');
 	$("#txtSexo").val('MASCULINO');
 	$("#txtCargo").val('');
+	$("#txtIngresoMensual").val('');
 	$("#txtTelefono").val('');
 	$("#txtDireccionH").val('');
 	$("#txtDireccionT").val('');
@@ -549,6 +551,12 @@ function consultar_clientes() {
 				}
 				$("#txtSexo").val(sexo_aux);
 				$("#txtCargo").val(json["cargo_actual"]);
+				var ingreso = json["ingreso_mensual"];
+				if (ingreso === null || typeof ingreso === "undefined" || ingreso === "") {
+					$("#txtIngresoMensual").val("");
+				} else {
+					$("#txtIngresoMensual").val(String(ingreso).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
+				}
 				if(typeof json["telefono"] != 'undefined'){
 					var telP = json["telefono"].split('|');
 					$("#txtTelefono").val(telP[0]);

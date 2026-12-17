@@ -193,6 +193,12 @@
         </td>
     </tr>
     <tr>
+        <td>Ingreso mensual:</td>
+        <td align="left" colspan="6">
+            <input name="txtIngresoMensual" type="text" style="width: 180px;" id="txtIngresoMensual">
+        </td>
+    </tr>
+    <tr>
         <td>Ciudad:</td>
         <td align="left">
             <input name="txtCiudad" type="text" id="txtCiudad" style="width: 180px;">
