@@ -305,7 +305,7 @@ class MContrato_word extends Model {
 			return;
 		}
 		$lineas = $this->db->query(
-			"SELECT cantidad, monto_operacion, numero_cuotas, periocidad, fecha_solicitud, nomina_procedencia
+			"SELECT cantidad, monto_operacion, numero_cuotas, periocidad, fecha_solicitud, fecha_inicio_cobro, nomina_procedencia
 			FROM t_clientes_creditos
 			WHERE documento_id = " . (int) $cedula . "
 			AND numero_factura = '" . $factura . "'
@@ -320,6 +320,7 @@ class MContrato_word extends Model {
 		$mayor = -1;
 		$periocidad = 4;
 		$fecha = '';
+		$inicio = '';
 		$nomina = '';
 		foreach ($lineas->result() as $linea) {
 			$pedido = (float) $linea->monto_operacion;
@@ -328,6 +329,7 @@ class MContrato_word extends Model {
 				$mayor = $pedido;
 				$cuotas = (int) $linea->numero_cuotas;
 				$periocidad = $linea->periocidad;
+				$inicio = (string) $linea->fecha_inicio_cobro;
 			}
 			if ($fecha === '' || $linea->fecha_solicitud < $fecha) {
 				$fecha = $linea->fecha_solicitud;
@@ -423,6 +425,7 @@ class MContrato_word extends Model {
 			str_repeat('_', 16) => $cuando['mes'],
 			'202___' => $cuando['anio'],
 		));
+		$xml = $this->insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio);
 		$zip->addFromString('word/document.xml', $xml);
 		$zip->close();
 
@@ -434,6 +437,289 @@ class MContrato_word extends Model {
 		readfile($tmp);
 		@unlink($tmp);
 		exit;
+	}
+
+	function insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio) {
+		$plantilla = APPPATH . 'formatos/anexo_a.docx';
+		if (!is_file($plantilla)) {
+			show_error('No está la plantilla del Anexo A.', 500);
+			return $xml;
+		}
+		$origen = new ZipArchive();
+		if ($origen->open($plantilla) !== true) {
+			show_error('No se pudo abrir el Anexo A.', 500);
+			return $xml;
+		}
+		$hoja = $origen->getFromName('word/document.xml');
+		$imagen = $origen->getFromName('word/media/image1.png');
+		$origen->close();
+		if ($hoja === false) {
+			return $xml;
+		}
+		$hoja = str_replace('r:embed="rId7"', 'r:embed="rIdAnexoA"', $hoja);
+		$fechas = $this->fechasCuotas($inicio, $cuotas, $periocidad);
+		$inicioTexto = count($fechas) > 0 ? str_replace(' ', '', $fechas[0]) : '';
+		$hoja = $this->llenar($hoja, 'Yo,', array(
+			str_repeat('_', 68) => $datos['direccion'],
+			str_repeat('_', 50) => $datos['nombre'],
+			str_repeat('_', 42) => $datos['institucion'],
+			str_repeat('_', 26) => $datos['condicion_texto'],
+			'V-' . str_repeat('_', 18) => $datos['cedula'],
+		));
+		$cambios = array(
+			'TRESCIENTOS OCHENTA Y CUATRO DÓLARES DE LOS ESTADOS UNIDOS DE AMÉRICA ($384,00 USD)' => $this->letras($total) . ' DÓLARES DE LOS ESTADOS UNIDOS DE AMÉRICA ($' . $this->usd($total) . ' USD)',
+			'$384,00 USD' => '$' . $this->usd($total) . ' USD',
+			'$32,00 USD' => '$' . $this->usd($cuota) . ' USD',
+			'12 Cuotas' => $cuotas . ' Cuotas',
+		);
+		if ($inicioTexto !== '') {
+			$cambios['____/____/202__'] = $inicioTexto;
+		}
+		$hoja = $this->reemplazar($hoja, $cambios);
+		$hoja = $this->reemplazarIgual($hoja, 'Mensual', $this->periodicidad($periocidad));
+		$hoja = $this->llenar($hoja, 'Nombre y Apellido:', array(str_repeat('_', 32) => $datos['nombre']));
+		$hoja = $this->llenar($hoja, 'C.I. N', array('V-' . str_repeat('_', 20) => $datos['cedula']));
+		$fragmento = $this->cronogramaAnexoA($hoja, $cuotas, $cuota, $total, $fechas);
+		if ($fragmento === '') {
+			return $xml;
+		}
+		if ($imagen !== false && strpos($xml, 'rIdAnexoA') === false) {
+			$rels = $zip->getFromName('word/_rels/document.xml.rels');
+			if ($rels && strpos($rels, 'rIdAnexoA') === false) {
+				$rels = str_replace(
+					'</Relationships>',
+					'<Relationship Id="rIdAnexoA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/anexo_a.png"/></Relationships>',
+					$rels
+				);
+				$zip->addFromString('word/_rels/document.xml.rels', $rels);
+				$zip->addFromString('word/media/anexo_a.png', $imagen);
+			}
+		}
+		$salto = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+		$abre = strpos($xml, '<w:document');
+		$cierra = $abre === false ? false : strpos($xml, '>', $abre);
+		if ($cierra !== false) {
+			$apertura = substr($xml, $abre, $cierra - $abre);
+			$extra = '';
+			if (strpos($apertura, 'xmlns:a=') === false) {
+				$extra .= ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+			}
+			if (strpos($apertura, 'xmlns:pic=') === false) {
+				$extra .= ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+			}
+			if (strpos($apertura, 'xmlns:a14=') === false) {
+				$extra .= ' xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"';
+			}
+			if ($extra !== '') {
+				$xml = substr($xml, 0, $cierra) . $extra . substr($xml, $cierra);
+			}
+		}
+		$pos = strpos($xml, 'ANEXO');
+		if ($pos === false) {
+			return $xml . $salto . $fragmento;
+		}
+		$corte = substr($xml, 0, $pos);
+		$inicioP = false;
+		foreach (array('<w:p ', '<w:p>') as $marca) {
+			$hallado = strrpos($corte, $marca);
+			if ($hallado !== false && ($inicioP === false || $hallado > $inicioP)) {
+				$inicioP = $hallado;
+			}
+		}
+		if ($inicioP === false) {
+			return $xml;
+		}
+		$antes = substr($xml, max(0, $inicioP - 500), min(500, $inicioP));
+		$prefijo = strpos($antes, 'w:type="page"') === false ? $salto : '';
+		return substr($xml, 0, $inicioP) . $prefijo . $fragmento . $salto . substr($xml, $inicioP);
+	}
+
+	function cronogramaAnexoA($xml, $cuotas, $cuota, $total, $fechas) {
+		$dom = new DOMDocument();
+		$dom->preserveWhiteSpace = true;
+		$dom->formatOutput = false;
+		$errores = libxml_use_internal_errors(true);
+		$cargo = $dom->loadXML($xml);
+		libxml_clear_errors();
+		libxml_use_internal_errors($errores);
+		if (!$cargo) {
+			return '';
+		}
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		$tablas = $dom->getElementsByTagNameNS($espacio, 'tbl');
+		if ($tablas->length >= 2) {
+		$tabla = $tablas->item(1);
+		$filas = array();
+		foreach ($tabla->childNodes as $nodo) {
+			if ($nodo->localName === 'tr') {
+				$filas[] = $nodo;
+			}
+		}
+		if (count($filas) >= 2) {
+		$muestra = $filas[1];
+		for ($i = count($filas) - 1; $i >= 1; $i--) {
+			$tabla->removeChild($filas[$i]);
+		}
+		$base = round((float) $cuota, 2);
+		$acumulado = 0;
+		for ($n = 1; $n <= $cuotas; $n++) {
+			$fila = $muestra->cloneNode(true);
+			$celdas = array();
+			foreach ($fila->childNodes as $nodo) {
+				if ($nodo->localName === 'tc') {
+					$celdas[] = $nodo;
+				}
+			}
+			$monto = $base;
+			if ($n === (int) $cuotas) {
+				$monto = round($total - $acumulado, 2);
+			} else {
+				$acumulado = round($acumulado + $base, 2);
+			}
+			$fecha = isset($fechas[$n - 1]) ? $fechas[$n - 1] : '';
+			if (isset($celdas[0])) {
+				$this->textoCelda($celdas[0], sprintf('Cuota %02d', $n));
+			}
+			if (isset($celdas[1])) {
+				$this->textoCelda($celdas[1], $fecha);
+			}
+			if (isset($celdas[2])) {
+				$this->textoCelda($celdas[2], '$' . $this->usd($monto));
+			}
+			$tabla->appendChild($fila);
+		}
+		}
+		}
+		$this->fuenteAnexoA($dom);
+		$partes = array();
+		$firma = false;
+		$cuerpo = $dom->getElementsByTagNameNS($espacio, 'body')->item(0);
+		foreach ($cuerpo->childNodes as $nodo) {
+			if ($nodo->nodeType !== XML_ELEMENT_NODE || $nodo->localName === 'sectPr') {
+				continue;
+			}
+			if ($firma) {
+				break;
+			}
+			$partes[] = $dom->saveXML($nodo);
+			if (strpos($nodo->textContent, 'Firma:') !== false) {
+				$firma = true;
+			}
+		}
+		return implode('', $partes);
+	}
+
+	function textoCelda($celda, $texto) {
+		$escrito = false;
+		foreach ($celda->getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 't') as $nodo) {
+			$nodo->nodeValue = $escrito ? '' : $texto;
+			if (!$escrito && trim($texto) !== $texto) {
+				$nodo->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+			}
+			$escrito = true;
+		}
+	}
+
+	function fuenteAnexoA($dom) {
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		foreach ($dom->getElementsByTagNameNS($espacio, 'r') as $run) {
+			$estilo = null;
+			foreach ($run->childNodes as $hijo) {
+				if ($hijo->localName === 'rPr') {
+					$estilo = $hijo;
+					break;
+				}
+			}
+			if ($estilo === null) {
+				$estilo = $dom->createElementNS($espacio, 'w:rPr');
+				if ($run->firstChild) {
+					$run->insertBefore($estilo, $run->firstChild);
+				} else {
+					$run->appendChild($estilo);
+				}
+			}
+			$tieneFuente = false;
+			$tieneTamano = false;
+			foreach ($estilo->childNodes as $hijo) {
+				if ($hijo->localName === 'rFonts') {
+					$tieneFuente = true;
+				}
+				if ($hijo->localName === 'sz') {
+					$tieneTamano = true;
+				}
+			}
+			if (!$tieneFuente) {
+				$fuente = $dom->createElementNS($espacio, 'w:rFonts');
+				$fuente->setAttributeNS($espacio, 'w:ascii', 'Calibri');
+				$fuente->setAttributeNS($espacio, 'w:hAnsi', 'Calibri');
+				$fuente->setAttributeNS($espacio, 'w:cs', 'Calibri');
+				$estilo->appendChild($fuente);
+			}
+			if (!$tieneTamano) {
+				$tamano = $dom->createElementNS($espacio, 'w:sz');
+				$tamano->setAttributeNS($espacio, 'w:val', '19');
+				$estilo->appendChild($tamano);
+				$tamanoCs = $dom->createElementNS($espacio, 'w:szCs');
+				$tamanoCs->setAttributeNS($espacio, 'w:val', '19');
+				$estilo->appendChild($tamanoCs);
+			}
+		}
+	}
+
+	function fechasCuotas($fecha, $cuotas, $periocidad) {
+		if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) $fecha, $partes)) {
+			return array();
+		}
+		if ((int) $partes[1] < 1901) {
+			return array();
+		}
+		$bases = array(
+			'0' => 0.25,
+			'1' => 0.5,
+			'2' => 0.5,
+			'3' => 0.5,
+			'4' => 1,
+			'5' => 3,
+			'6' => 6,
+			'7' => 12,
+			'8' => 1,
+			'9' => 1,
+		);
+		$codigo = (string) $periocidad;
+		$base = isset($bases[$codigo]) ? $bases[$codigo] : 1;
+		$diaInicio = (int) $partes[3];
+		$mesInicio = (int) $partes[2];
+		$anoInicio = (int) $partes[1];
+		$fechas = array();
+		for ($i = 1; $i <= $cuotas; $i++) {
+			$tiempo = ($i - 1) * $base;
+			$picado = explode('.', (string) $tiempo);
+			$ano = (int) ($picado[0] / 12) + $anoInicio;
+			$mes = ((int) $picado[0]) % 12;
+			$dia = $diaInicio;
+			if (isset($picado[1])) {
+				if ($picado[1] === '25') {
+					$dia += 7;
+				} else if ($picado[1] === '5') {
+					$dia += 15;
+				} else if ($picado[1] === '75') {
+					$dia += 21;
+				}
+			}
+			if ($dia > 30) {
+				$mes += 1;
+				$dia -= 30;
+			}
+			$suma = $mes + $mesInicio;
+			if ($suma > 12) {
+				$ano += 1;
+				$mes = $suma - 12;
+			} else {
+				$mes = $suma;
+			}
+			$fechas[] = sprintf('%02d / %02d / %04d', $dia, $mes, $ano);
+		}
+		return $fechas;
 	}
 
 	function letrasCuotas($n) {
@@ -628,12 +914,17 @@ class MContrato_word extends Model {
 		$nacimiento = $this->partesFecha($row->fecha_nacimiento);
 		$condicion = '';
 		$marca = '';
+		$condicionTexto = '';
 		if ((string) $row->titular === '1') {
 			$condicion = '[  ] Jubilado';
 			$marca = '[X] Jubilado';
+			$condicionTexto = 'Jubilado / Pensionado';
 		} else if ((string) $row->titular === '0') {
 			$condicion = '[  ] Fijo';
 			$marca = '[X] Fijo';
+			$condicionTexto = 'Fijo';
+		} else {
+			$condicionTexto = trim((string) $row->cargo_actual);
 		}
 		return array(
 			'nombre' => $this->utf8($nombre),
@@ -653,6 +944,7 @@ class MContrato_word extends Model {
 			'cuenta' => $this->utf8(trim((string) $row->cuenta_1)),
 			'condicion' => $condicion,
 			'condicion_marca' => $marca,
+			'condicion_texto' => $this->utf8($condicionTexto),
 		);
 	}
 
