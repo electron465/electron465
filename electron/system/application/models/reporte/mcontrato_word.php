@@ -128,6 +128,7 @@ class MContrato_word extends Model {
 
 	function cedula($nacionalidad, $numero) {
 		$nac = strtoupper(trim((string) $nacionalidad));
+		$nac = preg_replace('/[^A-Z]/', '', $nac);
 		if ($nac === '') {
 			$nac = 'V';
 		}
@@ -591,6 +592,7 @@ class MContrato_word extends Model {
 		}
 		}
 		$this->fuenteAnexoA($dom);
+		$this->quitarNegritaFirma($dom);
 		$partes = array();
 		$firma = false;
 		$cuerpo = $dom->getElementsByTagNameNS($espacio, 'body')->item(0);
@@ -607,6 +609,28 @@ class MContrato_word extends Model {
 			}
 		}
 		return implode('', $partes);
+	}
+
+	function quitarNegritaFirma($dom) {
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		foreach ($dom->getElementsByTagNameNS($espacio, 'p') as $parrafo) {
+			$texto = $parrafo->textContent;
+			if (strpos($texto, 'Nombre y Apellido:') === false && strpos($texto, 'C.I. N') === false && strpos($texto, 'Firma:') === false) {
+				continue;
+			}
+			$negritas = array();
+			foreach ($parrafo->getElementsByTagNameNS($espacio, 'b') as $nodo) {
+				$negritas[] = $nodo;
+			}
+			foreach ($parrafo->getElementsByTagNameNS($espacio, 'bCs') as $nodo) {
+				$negritas[] = $nodo;
+			}
+			foreach ($negritas as $nodo) {
+				if ($nodo->parentNode) {
+					$nodo->parentNode->removeChild($nodo);
+				}
+			}
+		}
 	}
 
 	function textoCelda($celda, $texto) {
