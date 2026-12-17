@@ -244,7 +244,7 @@ class MContrato_word extends Model {
 			return;
 		}
 		$lineas = $this->db->query(
-			"SELECT cantidad, numero_cuotas, monto_cuota, fecha_solicitud, nomina_procedencia
+			"SELECT cantidad, monto_operacion, numero_cuotas, periocidad, fecha_solicitud, nomina_procedencia
 			FROM t_clientes_creditos
 			WHERE documento_id = " . (int) $cedula . "
 			AND numero_factura = '" . $factura . "'
@@ -254,34 +254,32 @@ class MContrato_word extends Model {
 			show_error('No hay un crédito activo en esa factura.', 404);
 			return;
 		}
-		$plan = 0;
+		$capital = 0;
+		$cuotas = 0;
+		$mayor = -1;
+		$periocidad = 4;
 		$fecha = '';
 		$nomina = '';
-		$total = 0;
 		foreach ($lineas->result() as $linea) {
-			$total += (float) $linea->cantidad;
-			$este = $this->planDeLinea($linea->cantidad, $linea->numero_cuotas, $linea->monto_cuota);
-			if ($este === 0) {
-				continue;
+			$pedido = (float) $linea->monto_operacion;
+			$capital += $pedido;
+			if ($pedido >= $mayor) {
+				$mayor = $pedido;
+				$cuotas = (int) $linea->numero_cuotas;
+				$periocidad = $linea->periocidad;
 			}
-			if ($plan !== 0 && $plan !== $este) {
-				show_error('La factura mezcla financiamientos de montos distintos.', 400);
-				return;
+			if ($fecha === '' || $linea->fecha_solicitud < $fecha) {
+				$fecha = $linea->fecha_solicitud;
 			}
-			$plan = $este;
-			$fecha = $linea->fecha_solicitud;
 			if (trim((string) $linea->nomina_procedencia) !== '') {
 				$nomina = trim($linea->nomina_procedencia);
 			}
 		}
-		if ($plan === 0) {
-			show_error(
-				'Esta factura no corresponde a un financiamiento de 100, 150, 200 o 300 dólares. El total registrado es ' . number_format($total, 2, ',', '.') . '.',
-				404
-			);
+		if ($capital <= 0 || $cuotas < 1) {
+			show_error('Esta factura no tiene el monto solicitado o el número de cuotas.', 404);
 			return;
 		}
-		$plantilla = APPPATH . 'formatos/solicitud_' . $plan . '.docx';
+		$plantilla = APPPATH . 'formatos/solicitud_100.docx';
 		if (!is_file($plantilla)) {
 			show_error('No está la plantilla del anexo.', 500);
 			return;
@@ -292,7 +290,11 @@ class MContrato_word extends Model {
 			return;
 		}
 		$cuando = $this->partesFecha($fecha);
-		$letras = array(100 => 'CIEN', 150 => 'CIENTO CINCUENTA', 200 => 'DOSCIENTOS', 300 => 'TRESCIENTOS');
+		$interes = round($capital * 0.01 * $cuotas, 2);
+		$cargo = round($capital * 0.30, 2);
+		$comision = round($capital * 0.20, 2);
+		$total = round($capital + $interes + $cargo + $cargo + $comision, 2);
+		$cuota = round($total / $cuotas, 2);
 		$xml = '';
 		$tmp = tempnam(sys_get_temp_dir(), 'anexo');
 		if (!copy($plantilla, $tmp)) {
@@ -324,9 +326,24 @@ class MContrato_word extends Model {
 		$xml = $this->llenar($xml, 'Banco de Nómina:', array(str_repeat('_', 40) => $datos['banco']));
 		$xml = $this->llenar($xml, 'Cuenta (20', array(str_repeat('_', 43) => $datos['cuenta']));
 		$xml = $this->llenar($xml, 'capital neto solicitado', array(
-			str_repeat('_', 42) => $letras[$plan],
-			str_repeat('_', 10) => number_format($plan, 2, ',', ''),
+			str_repeat('_', 42) => $this->letras($capital),
+			str_repeat('_', 10) => $this->usd($capital),
 		));
+		$xml = $this->reemplazar($xml, array(
+			'Suma total aceptada (12 cuotas mensuales de $16,00 USD c/u)' => 'Suma total aceptada (' . $cuotas . ' cuotas mensuales de $' . $this->usd($cuota) . ' USD c/u)',
+			'cada una de las doce (12) cuotas mensuales de dieciseises dólares ($16,00 USD)' => 'cada una de las ' . $cuotas . ' cuotas mensuales de ' . $this->usd($cuota) . ' dólares ($' . $this->usd($cuota) . ' USD)',
+			'durante 12 meses' => 'durante ' . $cuotas . ' meses',
+			'plazo fijo (12 meses)' => 'plazo fijo (' . $cuotas . ' meses)',
+			'12 Meses Consecutivos' => $cuotas . ' Meses Consecutivos',
+			'$100,00 USD' => '$' . $this->usd($capital) . ' USD',
+			'$100,00' => '$' . $this->usd($capital),
+			'$16,00 USD' => '$' . $this->usd($cuota) . ' USD',
+			'$12,00' => '$' . $this->usd($interes),
+			'$30,00' => '$' . $this->usd($cargo),
+			'$20,00' => '$' . $this->usd($comision),
+			'$192,00' => '$' . $this->usd($total),
+		));
+		$xml = $this->reemplazarIgual($xml, 'Mensual', $this->periodicidad($periocidad));
 		if ($datos['condicion'] !== '') {
 			$xml = $this->llenar($xml, 'Condición:', array($datos['condicion'] => $datos['condicion_marca']));
 		}
@@ -346,7 +363,7 @@ class MContrato_word extends Model {
 		$zip->addFromString('word/document.xml', $xml);
 		$zip->close();
 
-		$nombre = 'anexo-' . $plan . '-' . $cedula . '.docx';
+		$nombre = 'anexo-' . $cedula . '.docx';
 		header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 		header('Content-Disposition: attachment; filename="' . $nombre . '"');
 		header('Content-Length: ' . filesize($tmp));
@@ -356,19 +373,115 @@ class MContrato_word extends Model {
 		exit;
 	}
 
-	function planDeLinea($cantidad, $cuotas, $cuota) {
-		$clave = (int) round($cantidad) . '|' . (int) $cuotas . '|' . (int) round($cuota);
-		$planes = array(
-			'192|12|16' => 100,
-			'288|12|24' => 150,
-			'384|12|32' => 200,
-			'576|18|32' => 300,
-			'100|12|16' => 100,
-			'150|12|24' => 150,
-			'200|12|32' => 200,
-			'300|18|32' => 300,
+	function usd($numero) {
+		return number_format(round((float) $numero, 2), 2, ',', '.');
+	}
+
+	function periodicidad($codigo) {
+		$mapa = array(
+			'0' => 'Semanal',
+			'1' => 'Catorcenal',
+			'2' => 'Quincenal',
+			'3' => 'Quincenal',
+			'4' => 'Mensual',
+			'5' => 'Mensual',
+			'6' => 'Mensual',
+			'7' => 'Anual',
+			'8' => 'Mensual',
+			'9' => 'Mensual',
 		);
-		return isset($planes[$clave]) ? $planes[$clave] : 0;
+		$codigo = (string) $codigo;
+		return isset($mapa[$codigo]) ? $mapa[$codigo] : 'Mensual';
+	}
+
+	function letras($numero) {
+		$numero = round((float) $numero, 2);
+		$entero = (int) floor($numero + 0.00001);
+		$centavos = (int) round(($numero - $entero) * 100);
+		$texto = $this->letrasEntero($entero);
+		if ($centavos > 0) {
+			$texto .= ' CON ' . str_pad((string) $centavos, 2, '0', STR_PAD_LEFT) . '/100';
+		}
+		return $texto;
+	}
+
+	function letrasEntero($n) {
+		$n = (int) $n;
+		if ($n === 0) {
+			return 'CERO';
+		}
+		if ($n === 100) {
+			return 'CIEN';
+		}
+		$partes = array();
+		if ($n >= 1000000) {
+			$millones = (int) floor($n / 1000000);
+			$partes[] = $millones === 1 ? 'UN MILLÓN' : $this->letrasEntero($millones) . ' MILLONES';
+			$n %= 1000000;
+		}
+		if ($n >= 1000) {
+			$miles = (int) floor($n / 1000);
+			$partes[] = $miles === 1 ? 'MIL' : $this->letrasEntero($miles) . ' MIL';
+			$n %= 1000;
+		}
+		if ($n > 0) {
+			$partes[] = $this->letrasCientos($n);
+		}
+		return implode(' ', $partes);
+	}
+
+	function letrasCientos($n) {
+		$cientos = array('', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS');
+		$decenas = array('', '', 'VEINTE', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA');
+		$unidades = array('', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE');
+		$texto = '';
+		if ($n >= 100) {
+			$texto .= $n === 100 ? 'CIEN' : $cientos[(int) floor($n / 100)];
+			$n %= 100;
+			if ($n > 0) {
+				$texto .= ' ';
+			}
+		}
+		if ($n >= 20) {
+			$texto .= $decenas[(int) floor($n / 10)];
+			$resto = $n % 10;
+			if ($resto > 0) {
+				$texto .= ' Y ' . $unidades[$resto];
+			}
+		} else if ($n > 0) {
+			$texto .= $unidades[$n];
+		}
+		return $texto;
+	}
+
+	function reemplazarIgual($xml, $actual, $nuevo) {
+		if ($nuevo === '' || $nuevo === $actual) {
+			return $xml;
+		}
+		$resultado = preg_replace_callback('/<w:p[ >].*?<\/w:p>/s', function ($parrafo) use ($actual, $nuevo) {
+			$bloque = $parrafo[0];
+			if (!preg_match_all('/<w:t([^>]*)>([^<]*)<\/w:t>/', $bloque, $textos, PREG_SET_ORDER)) {
+				return $bloque;
+			}
+			$piezas = array();
+			foreach ($textos as $nodo) {
+				$piezas[] = html_entity_decode($nodo[2], ENT_QUOTES, 'UTF-8');
+			}
+			if (trim(implode('', $piezas)) !== $actual) {
+				return $bloque;
+			}
+			$piezas[0] = $nuevo;
+			for ($k = 1; $k < count($piezas); $k++) {
+				$piezas[$k] = '';
+			}
+			$i = 0;
+			return preg_replace_callback('/<w:t([^>]*)>([^<]*)<\/w:t>/', function ($nodo) use (&$i, $piezas) {
+				$texto = $piezas[$i];
+				$i++;
+				return '<w:t' . $nodo[1] . '>' . htmlspecialchars($texto, ENT_QUOTES, 'UTF-8') . '</w:t>';
+			}, $bloque);
+		}, $xml);
+		return $resultado === null ? $xml : $resultado;
 	}
 
 	function datosAnexo($cedula, $nomina) {
