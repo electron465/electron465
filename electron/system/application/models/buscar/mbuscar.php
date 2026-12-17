@@ -156,6 +156,7 @@ class MBuscar extends Model {
 		$sBoucher = '';
 		$Conexion = $Consulta->result ();
 		$cantidad = $Consulta->num_rows ();
+		$esActiva = strpos($cond, '>') !== false;
 		
 		$Object = array ();
 		if ($cantidad > 0) {
@@ -183,8 +184,11 @@ class MBuscar extends Model {
 						"11" => "Ver Factura",
 						"12" => $cedula 
 				);
-			}
-			$cab = $this->cab ();
+				if ($esActiva) {
+					$oFil [$i] ["13"] = "Contrato";
+				}
+		}
+		$cab = $this->cab ($esActiva);
 			$sLeyenda = "<br><center><a href='" . base_url () . "index.php/cooperativa/PNEstado_cuenta/0/" . $id . "/" . $id . "' target='_blank'><h2><font color='#1c94c4'>[ Control de Pagos ]</font></h2></a></center>";
 			$Object = array (
 					"Cabezera" => $cab,
@@ -201,7 +205,7 @@ class MBuscar extends Model {
 		}
 		return json_encode ( $Object );
 	}
-	function Cab() {
+	function Cab($esActiva = false) {
 		$oCabezera [1] = array (
 				"titulo" => " ",
 				"tipo" => "detallePost",
@@ -277,6 +281,17 @@ class MBuscar extends Model {
 				"titulo" => "Cedula",
 				"oculto" => 1 
 		);
+		if ($esActiva) {
+			$oCabezera [13] = array (
+					"titulo" => "Contrato",
+					"tipo" => "enlace",
+					"metodo" => 2,
+					"funcion" => "Descargar_Contrato",
+					"parametro" => "12",
+					"atributos" => "width:70px;text-align:center;",
+					"target" => "_blank" 
+			);
+		}
 		return $oCabezera;
 	}
 	function sqlCuerpo($sId, $cond) {

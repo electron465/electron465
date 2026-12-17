@@ -4147,6 +4147,10 @@ class cooperativa extends Controller {
 		$this->MDomiciliacion->Imprimir_Contrato ();
 		$data ['MDomiciliacion'] = $this->PDomiciliacion ();
 	}
+	public function Descargar_Contrato($cedula = null) {
+		$this->load->model ( "reporte/mcontrato_word", "MContrato" );
+		$this->MContrato->descargar ( $cedula );
+	}
 	public function Imprimir_Facturas($iCedula = null, $sContrato = null, $sControl = null) {
 		$this->load->model ( "reporte/mdomiciliacion", "MDomiciliacion" );
 		$this->MDomiciliacion->Imprimir_Factura ( $iCedula, $sContrato, $sControl );
