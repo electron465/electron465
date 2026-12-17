@@ -184,9 +184,10 @@ class MBuscar extends Model {
 						"11" => "Ver Factura",
 						"12" => $cedula 
 				);
-				if ($esActiva) {
-					$oFil [$i] ["13"] = "Contrato";
-				}
+			if ($esActiva) {
+				$oFil [$i] ["13"] = "Contrato";
+				$oFil [$i] ["14"] = "Anexos";
+			}
 		}
 		$cab = $this->cab ($esActiva);
 			$sLeyenda = "<br><center><a href='" . base_url () . "index.php/cooperativa/PNEstado_cuenta/0/" . $id . "/" . $id . "' target='_blank'><h2><font color='#1c94c4'>[ Control de Pagos ]</font></h2></a></center>";
@@ -288,6 +289,15 @@ class MBuscar extends Model {
 					"metodo" => 2,
 					"funcion" => "Descargar_Contrato",
 					"parametro" => "12",
+					"atributos" => "width:70px;text-align:center;",
+					"target" => "_blank" 
+			);
+			$oCabezera [14] = array (
+					"titulo" => "Anexos",
+					"tipo" => "enlace",
+					"metodo" => 2,
+					"funcion" => "Descargar_Anexo",
+					"parametro" => "12,2",
 					"atributos" => "width:70px;text-align:center;",
 					"target" => "_blank" 
 			);
