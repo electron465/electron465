@@ -136,25 +136,59 @@ class MContrato_word extends Model {
 	function reemplazar($xml, $reemplazos) {
 		$resultado = preg_replace_callback('/<w:p[ >].*?<\/w:p>/s', function ($parrafo) use ($reemplazos) {
 			$bloque = $parrafo[0];
-			if (!preg_match_all('/<w:t[^>]*>([^<]*)<\/w:t>/', $bloque, $textos) || count($textos[0]) === 0) {
+			if (!preg_match_all('/<w:t([^>]*)>([^<]*)<\/w:t>/', $bloque, $textos, PREG_SET_ORDER)) {
 				return $bloque;
 			}
-			$original = html_entity_decode(implode('', $textos[1]), ENT_QUOTES, 'UTF-8');
-			$nuevo = $original;
+			$piezas = array();
+			foreach ($textos as $nodo) {
+				$piezas[] = html_entity_decode($nodo[2], ENT_QUOTES, 'UTF-8');
+			}
+			$cambio = false;
 			foreach ($reemplazos as $busca => $valor) {
-				$nuevo = str_replace($busca, $valor, $nuevo);
+				if ($this->sustituirPieza($piezas, $busca, $valor)) {
+					$cambio = true;
+				}
 			}
-			if ($nuevo === $original) {
+			if (!$cambio) {
 				return $bloque;
 			}
-			$puesto = false;
-			return preg_replace_callback('/<w:t([^>]*)>([^<]*)<\/w:t>/', function ($nodo) use (&$puesto, $nuevo) {
-				$contenido = $puesto ? '' : htmlspecialchars($nuevo, ENT_QUOTES, 'UTF-8');
-				$puesto = true;
-				return '<w:t' . $nodo[1] . '>' . $contenido . '</w:t>';
+			$i = 0;
+			return preg_replace_callback('/<w:t([^>]*)>([^<]*)<\/w:t>/', function ($nodo) use (&$i, $piezas) {
+				$texto = $piezas[$i];
+				$i++;
+				$attrs = $nodo[1];
+				if ($texto !== '' && ($texto[0] === ' ' || substr($texto, -1) === ' ') && strpos($attrs, 'xml:space') === false) {
+					$attrs .= ' xml:space="preserve"';
+				}
+				return '<w:t' . $attrs . '>' . htmlspecialchars($texto, ENT_QUOTES, 'UTF-8') . '</w:t>';
 			}, $bloque);
 		}, $xml);
 		return $resultado === null ? $xml : $resultado;
+	}
+
+	function sustituirPieza(&$piezas, $busca, $valor) {
+		$pos = strpos(implode('', $piezas), $busca);
+		if ($pos === false) {
+			return false;
+		}
+		$fin = $pos + strlen($busca);
+		$cursor = 0;
+		$escrito = false;
+		foreach ($piezas as $k => $pieza) {
+			$largo = strlen($pieza);
+			$inicio = $cursor;
+			$cursor += $largo;
+			if ($cursor <= $pos || $inicio >= $fin) {
+				continue;
+			}
+			$desde = max(0, $pos - $inicio);
+			$hasta = min($largo, $fin - $inicio);
+			$prefijo = substr($pieza, 0, $desde);
+			$sufijo = substr($pieza, $hasta);
+			$piezas[$k] = $escrito ? $sufijo : ($prefijo . $valor . $sufijo);
+			$escrito = true;
+		}
+		return true;
 	}
 
 	function utf8($texto) {
