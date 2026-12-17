@@ -427,6 +427,7 @@ class MContrato_word extends Model {
 			'202___' => $cuando['anio'],
 		));
 		$xml = $this->insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio);
+		$xml = $this->negritaDatos($xml, $datos);
 		$zip->addFromString('word/document.xml', $xml);
 		$zip->close();
 
@@ -686,6 +687,236 @@ class MContrato_word extends Model {
 				$tamanoCs = $dom->createElementNS($espacio, 'w:szCs');
 				$tamanoCs->setAttributeNS($espacio, 'w:val', '19');
 				$estilo->appendChild($tamanoCs);
+			}
+		}
+	}
+
+	function negritaDatos($xml, $datos) {
+		$valores = array();
+		foreach (array('nombre', 'cedula', 'direccion', 'institucion', 'telefono', 'correo') as $clave) {
+			$valor = isset($datos[$clave]) ? trim((string) $datos[$clave]) : '';
+			if (strlen($valor) >= 3) {
+				$valores[$valor] = $valor;
+			}
+		}
+		if (count($valores) === 0) {
+			return $xml;
+		}
+		$valores = array_values($valores);
+		usort($valores, function ($a, $b) {
+			$la = strlen($a);
+			$lb = strlen($b);
+			if ($la === $lb) {
+				return 0;
+			}
+			return $la > $lb ? -1 : 1;
+		});
+		$abre = strpos($xml, '<w:document');
+		$cierra = $abre === false ? false : strpos($xml, '>', $abre);
+		$declaracion = ($abre === false || $cierra === false) ? 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' : trim(substr($xml, $abre + 12, $cierra - $abre - 12));
+		$resultado = preg_replace_callback('/<w:p[ >].*?<\/w:p>/s', function ($parrafo) use ($valores, $declaracion) {
+			$plano = html_entity_decode(strip_tags($parrafo[0]), ENT_QUOTES, 'UTF-8');
+			$presente = false;
+			foreach ($valores as $valor) {
+				if (strpos($plano, $valor) !== false) {
+					$presente = true;
+					break;
+				}
+			}
+			if (!$presente) {
+				return $parrafo[0];
+			}
+			return $this->negritaParrafo($parrafo[0], $valores, $declaracion);
+		}, $xml);
+		return $resultado === null ? $xml : $resultado;
+	}
+
+	function negritaParrafo($xmlParrafo, $valores, $declaracion) {
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		$dom = new DOMDocument();
+		$dom->preserveWhiteSpace = true;
+		$dom->formatOutput = false;
+		$errores = libxml_use_internal_errors(true);
+		$cargo = $dom->loadXML('<?xml version="1.0" encoding="UTF-8"?><w:document ' . $declaracion . '>' . $xmlParrafo . '</w:document>');
+		libxml_clear_errors();
+		libxml_use_internal_errors($errores);
+		if (!$cargo) {
+			return $xmlParrafo;
+		}
+		$parrafo = $dom->getElementsByTagNameNS($espacio, 'p')->item(0);
+		if (!$parrafo) {
+			return $xmlParrafo;
+		}
+		$nodos = array();
+		foreach ($parrafo->getElementsByTagNameNS($espacio, 't') as $nodo) {
+			$nodos[] = $nodo;
+		}
+		$texto = '';
+		$mapa = array();
+		foreach ($nodos as $nodo) {
+			$pieza = $nodo->textContent;
+			$mapa[] = array('nodo' => $nodo, 'inicio' => strlen($texto));
+			$texto .= $pieza;
+		}
+		$rangos = array();
+		foreach ($valores as $valor) {
+			$desde = 0;
+			$largo = strlen($valor);
+			while (($pos = strpos($texto, $valor, $desde)) !== false) {
+				$fin = $pos + $largo;
+				$choca = false;
+				foreach ($rangos as $rango) {
+					if ($pos < $rango['fin'] && $fin > $rango['pos']) {
+						$choca = true;
+						break;
+					}
+				}
+				if (!$choca) {
+					$rangos[] = array('pos' => $pos, 'fin' => $fin);
+				}
+				$desde = $fin;
+			}
+		}
+		if (count($rangos) === 0) {
+			return $xmlParrafo;
+		}
+		foreach ($mapa as $item) {
+			$this->partirTextoNegrita($dom, $item['nodo'], $item['inicio'], $rangos);
+		}
+		$guardado = $dom->saveXML($parrafo);
+		return $guardado === false ? $xmlParrafo : $guardado;
+	}
+
+	function partirTextoNegrita($dom, $nodo, $inicio, $rangos) {
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		$texto = $nodo->textContent;
+		$largo = strlen($texto);
+		if ($largo === 0) {
+			return;
+		}
+		$cortes = array(0, $largo);
+		foreach ($rangos as $rango) {
+			$desde = $rango['pos'] - $inicio;
+			$hasta = $rango['fin'] - $inicio;
+			if ($hasta <= 0 || $desde >= $largo) {
+				continue;
+			}
+			$cortes[] = max(0, $desde);
+			$cortes[] = min($largo, $hasta);
+		}
+		$cortes = array_values(array_unique($cortes));
+		sort($cortes);
+		$segmentos = array();
+		for ($i = 0; $i < count($cortes) - 1; $i++) {
+			if ($cortes[$i] === $cortes[$i + 1]) {
+				continue;
+			}
+			$trozo = substr($texto, $cortes[$i], $cortes[$i + 1] - $cortes[$i]);
+			$medio = $inicio + $cortes[$i];
+			$negrita = false;
+			foreach ($rangos as $rango) {
+				if ($medio >= $rango['pos'] && $medio < $rango['fin']) {
+					$negrita = true;
+					break;
+				}
+			}
+			$segmentos[] = array($trozo, $negrita);
+		}
+		if (count($segmentos) === 0) {
+			return;
+		}
+		$run = $nodo->parentNode;
+		while ($run && $run->localName !== 'r') {
+			$run = $run->parentNode;
+		}
+		if (!$run || !$run->parentNode) {
+			return;
+		}
+		if (count($segmentos) === 1) {
+			if ($segmentos[0][1]) {
+				$this->marcarNegrita($dom, $run);
+			}
+			return;
+		}
+		$padre = $run->parentNode;
+		$siguiente = $run->nextSibling;
+		$nodo->nodeValue = $segmentos[0][0];
+		$this->conservarEspacios($nodo, $segmentos[0][0]);
+		if ($segmentos[0][1]) {
+			$this->marcarNegrita($dom, $run);
+		}
+		for ($i = 1; $i < count($segmentos); $i++) {
+			$nuevo = $run->cloneNode(true);
+			$textos = array();
+			foreach ($nuevo->getElementsByTagNameNS($espacio, 't') as $textoNodo) {
+				$textos[] = $textoNodo;
+			}
+			if (count($textos) === 0) {
+				continue;
+			}
+			$textos[0]->nodeValue = $segmentos[$i][0];
+			$this->conservarEspacios($textos[0], $segmentos[$i][0]);
+			for ($k = 1; $k < count($textos); $k++) {
+				$textos[$k]->nodeValue = '';
+			}
+			if ($segmentos[$i][1]) {
+				$this->marcarNegrita($dom, $nuevo);
+			} else {
+				$this->quitarNegritaRun($nuevo);
+			}
+			$padre->insertBefore($nuevo, $siguiente);
+		}
+	}
+
+	function marcarNegrita($dom, $run) {
+		$espacio = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		$estilo = null;
+		foreach ($run->childNodes as $hijo) {
+			if ($hijo->localName === 'rPr') {
+				$estilo = $hijo;
+				break;
+			}
+		}
+		if ($estilo === null) {
+			$estilo = $dom->createElementNS($espacio, 'w:rPr');
+			if ($run->firstChild) {
+				$run->insertBefore($estilo, $run->firstChild);
+			} else {
+				$run->appendChild($estilo);
+			}
+		}
+		foreach ($estilo->childNodes as $hijo) {
+			if ($hijo->localName === 'b') {
+				return;
+			}
+		}
+		$estilo->appendChild($dom->createElementNS($espacio, 'w:b'));
+		$estilo->appendChild($dom->createElementNS($espacio, 'w:bCs'));
+	}
+
+	function quitarNegritaRun($run) {
+		$quitar = array();
+		foreach ($run->childNodes as $hijo) {
+			if ($hijo->localName !== 'rPr') {
+				continue;
+			}
+			foreach ($hijo->childNodes as $marca) {
+				if ($marca->localName === 'b' || $marca->localName === 'bCs') {
+					$quitar[] = $marca;
+				}
+			}
+		}
+		foreach ($quitar as $marca) {
+			if ($marca->parentNode) {
+				$marca->parentNode->removeChild($marca);
+			}
+		}
+	}
+
+	function conservarEspacios($nodo, $texto) {
+		if ($texto !== '' && ($texto[0] === ' ' || substr($texto, -1) === ' ')) {
+			if (!$nodo->hasAttributeNS('http://www.w3.org/XML/1998/namespace', 'space')) {
+				$nodo->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
 			}
 		}
 	}
