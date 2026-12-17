@@ -92,9 +92,15 @@
         <td align="left">
             <input name="txtTelefono" id="txtTelefono" type="text" style="width: 180px;">
         </td>
-        <td>Tel&eacute;fono Habitacion:</td>
+        <td>Tel&eacute;fono alternativo:</td>
         <td align="right">
             <input name="txtTelefonoh" id="txtTelefonoh" type="text" style="width: 150px;">
+        </td>
+    </tr>
+    <tr>
+        <td>Ingreso mensual:</td>
+        <td align="left" colspan="3">
+            <input name="txtIngresoMensual" type="text" style="width: 180px;" id="txtIngresoMensual">
         </td>
     </tr>
     <tr>
@@ -190,12 +196,6 @@
         <td>Cargo:</td>
         <td align="left" colspan="6">
             <input name="txtCargo" type="text" style="width: 490px;" id="txtCargo">
-        </td>
-    </tr>
-    <tr>
-        <td>Ingreso mensual:</td>
-        <td align="left" colspan="6">
-            <input name="txtIngresoMensual" type="text" style="width: 180px;" id="txtIngresoMensual">
         </td>
     </tr>
     <tr>
