@@ -19,6 +19,8 @@ define('DB_CHARSET', 'utf8');
 // Configuración de la aplicación
 define('JWT_SECRET', 'tu_clave_secreta_jwt_cambiar_en_produccion_2024_grupoelectron');
 define('CODE_EXPIRATION_MINUTES', 30);
+define('RECUPERACION_MINUTOS', 15);        // Vigencia del proceso de recuperación de clave
+define('RECUPERACION_MAX_INTENTOS', 5);    // Intentos de correo permitidos por proceso
 define('TOKEN_EXPIRATION_HOURS', 24);
 
 // Configuración de email

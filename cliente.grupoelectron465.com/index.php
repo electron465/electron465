@@ -70,7 +70,7 @@ if (strpos($path, 'factura/') === 0) {
 }
 
 // Páginas públicas
-$publicPages = ['login', 'register', 'verify-code', 'api', 'logout'];
+$publicPages = ['login', 'register', 'verify-code', 'recuperar', 'api', 'logout'];
 
 // Redirigir a login si no está autenticado y no es página pública
 if (!$isAuthenticated && !in_array($page, $publicPages)) {

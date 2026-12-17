@@ -363,6 +363,179 @@ class Auth {
     }
 
     /**
+     * Recuperación de contraseña, paso 1: el cliente indica su cédula.
+     * Solo se aceptan cuentas ya verificadas. Guarda el estado en sesión.
+     */
+    public function iniciarRecuperacion($documentoId) {
+        try {
+            $documentoId = trim((string)$documentoId);
+            if ($documentoId === '') {
+                return ['success' => false, 'error' => 'Debes indicar tu documento de identidad.'];
+            }
+
+            $documentoIdEscaped = $this->db->escape($documentoId);
+
+            $query = "SELECT id, email FROM usuarios_portal
+                      WHERE documento_id = '$documentoIdEscaped' AND email_verificado = 1
+                      LIMIT 1";
+            $result = $this->db->query($query);
+
+            if ($result->num_rows === 0) {
+                return ['success' => false, 'error' => 'No encontramos una cuenta activa para este documento. Si aún no te has registrado, crea tu cuenta.'];
+            }
+
+            $usuario = $result->fetch_assoc();
+
+            $emailHint = $this->ocultarEmail($usuario['email']);
+
+            $_SESSION['recup'] = [
+                'documento_id' => $documentoId,
+                'email_hint'   => $emailHint,
+                'intentos'     => 0,
+                'verificado'   => false,
+                'expira'       => time() + RECUPERACION_MINUTOS * 60
+            ];
+
+            return [
+                'success'    => true,
+                'email_hint' => $emailHint
+            ];
+
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Error al iniciar la recuperación: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Recuperación de contraseña, paso 2: el cliente escribe su correo completo.
+     * Se compara con el correo en t_personas (fuente de la cédula) y con el de
+     * usuarios_portal. Tiene límite de intentos por proceso.
+     */
+    public function verificarCorreoRecuperacion($correo) {
+        try {
+            $rec = $this->recuperacionVigente();
+            if ($rec === null) {
+                return ['success' => false, 'error' => 'El proceso de recuperación expiró o no fue iniciado. Comienza de nuevo.', 'reiniciar' => true];
+            }
+
+            $rec['intentos']++;
+            if ($rec['intentos'] > RECUPERACION_MAX_INTENTOS) {
+                unset($_SESSION['recup']);
+                return ['success' => false, 'error' => 'Demasiados intentos fallidos. Comienza el proceso de nuevo más tarde.', 'reiniciar' => true];
+            }
+            $_SESSION['recup'] = $rec;
+
+            $correoNormalizado = strtolower(trim((string)$correo));
+            if ($correoNormalizado === '') {
+                return ['success' => false, 'error' => 'Debes escribir tu correo electrónico.'];
+            }
+
+            $documentoIdEscaped = $this->db->escape($rec['documento_id']);
+
+            $correosValidos = [];
+
+            $resPortal = $this->db->query("SELECT email FROM usuarios_portal
+                                           WHERE documento_id = '$documentoIdEscaped' AND email_verificado = 1
+                                           LIMIT 1");
+            if ($resPortal->num_rows > 0) {
+                $correosValidos[] = strtolower(trim($resPortal->fetch_assoc()['email']));
+            }
+
+            $resPersona = $this->db->query("SELECT correo FROM t_personas
+                                            WHERE documento_id = '$documentoIdEscaped'
+                                            LIMIT 1");
+            if ($resPersona->num_rows > 0) {
+                $correoPersona = $resPersona->fetch_assoc()['correo'];
+                if (!empty($correoPersona)) {
+                    $correosValidos[] = strtolower(trim($correoPersona));
+                }
+            }
+
+            if (!in_array($correoNormalizado, $correosValidos, true)) {
+                $restantes = RECUPERACION_MAX_INTENTOS - $rec['intentos'];
+                return ['success' => false, 'error' => 'El correo no coincide con el registrado. Te quedan ' . $restantes . ' intento(s).'];
+            }
+
+            $rec['verificado'] = true;
+            $_SESSION['recup'] = $rec;
+
+            return ['success' => true, 'message' => 'Correo verificado. Ahora puedes crear tu nueva contraseña.'];
+
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Error al verificar el correo: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Recuperación de contraseña, paso 3: guardar la nueva contraseña.
+     * Solo funciona si el correo fue verificado en este mismo proceso.
+     */
+    public function restablecerPasswordRecuperacion($password, $confirmacion) {
+        try {
+            $rec = $this->recuperacionVigente();
+            if ($rec === null || !$rec['verificado']) {
+                return ['success' => false, 'error' => 'Debes verificar tu correo antes de cambiar la contraseña.', 'reiniciar' => true];
+            }
+
+            if ($password === '' || $password === null) {
+                return ['success' => false, 'error' => 'Debes escribir la nueva contraseña.'];
+            }
+
+            if (strlen($password) < 6) {
+                return ['success' => false, 'error' => 'La contraseña debe tener al menos 6 caracteres.'];
+            }
+
+            if ($password !== $confirmacion) {
+                return ['success' => false, 'error' => 'Las contraseñas no coinciden.'];
+            }
+
+            $documentoIdEscaped = $this->db->escape($rec['documento_id']);
+            $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+
+            $queryUpdate = "UPDATE usuarios_portal
+                           SET password = '$passwordHash',
+                               updated_at = NOW()
+                           WHERE documento_id = '$documentoIdEscaped' AND email_verificado = 1";
+            $this->db->query($queryUpdate);
+
+            unset($_SESSION['recup']);
+
+            return ['success' => true, 'message' => 'Contraseña restablecida exitosamente. Ya puedes iniciar sesión.'];
+
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Error al restablecer la contraseña: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Cancela el proceso de recuperación en curso.
+     */
+    public function cancelarRecuperacion() {
+        unset($_SESSION['recup']);
+        return ['success' => true];
+    }
+
+    /**
+     * Devuelve el estado de recuperación si existe y no ha expirado; null en otro caso.
+     */
+    public function recuperacionVigente() {
+        $rec = $_SESSION['recup'] ?? null;
+        if (!is_array($rec) || !isset($rec['expira']) || time() > $rec['expira']) {
+            unset($_SESSION['recup']);
+            return null;
+        }
+        return $rec;
+    }
+
+    /**
+     * Oculta el correo igual que en el registro: 2 primeros caracteres + asteriscos.
+     */
+    private function ocultarEmail($email) {
+        $partes = explode('@', (string)$email);
+        return substr($partes[0], 0, 2) . '*****@****';
+    }
+
+    /**
      * Generar código de verificación de 6 dígitos
      */
     private function generateVerificationCode() {

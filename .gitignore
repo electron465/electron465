@@ -1,0 +1,16 @@
+# Configuración con credenciales (crear a mano en cada servidor)
+electron/system/application/config/correo_ses.php
+*_accessKeys.csv
+
+# Repositorios aparte. No mezclarlos con la plataforma.
+/admin-go/
+/backend-app/
+/app-client/
+
+# Respaldos, registros y binarios locales.
+/db_backups/
+/logs/
+*.apk
+*.log
+electron/error_log
+*_respaldo.php

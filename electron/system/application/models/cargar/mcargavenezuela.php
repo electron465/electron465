@@ -145,8 +145,8 @@ class Mcargavenezuela extends Model {
     public function resolverTasaPorFecha($fecha, $tipo = 'BCV') {
         $CI =& get_instance();
         $CI->load->model('mprecio_dolar', 'MPrecio_dolar');
-        // Este archivo es exclusivo del flujo Venezuela — su propia tasa,
-        // con respaldo automático a General si no la tiene registrada.
+        // Este archivo es exclusivo del flujo Venezuela — solo su propia
+        // tasa; si no la tiene registrada esa fecha, no hay respaldo en General.
         $row = $CI->MPrecio_dolar->getPrecioPorFecha($fecha, $tipo, 'VENEZUELA');
         if (!$row || (float) $row->precio <= 0) {
             return null;
@@ -393,7 +393,7 @@ class Mcargavenezuela extends Model {
 
             $colMonto = isset($mapa['montocobrado']) ? $mapa['montocobrado'] : null;
             $montoCobrado = $colMonto
-                ? $this->parseMontoVe((string) $hoja->getCell($colMonto . $fila)->getValue())
+                ? $this->montoCeldaXlsx($hoja->getCell($colMonto . $fila)->getValue())
                 : 0.0;
 
             // Columna "montoTotal": lo que se ENVIÓ a cobrar. Si el banco
@@ -403,7 +403,7 @@ class Mcargavenezuela extends Model {
             // comparación porque el archivo de Venezuela no trae ese motivo).
             $colMontoTotal = isset($mapa['montototal']) ? $mapa['montototal'] : null;
             $montoTotal = $colMontoTotal
-                ? $this->parseMontoVe((string) $hoja->getCell($colMontoTotal . $fila)->getValue())
+                ? $this->montoCeldaXlsx($hoja->getCell($colMontoTotal . $fila)->getValue())
                 : 0.0;
             $tipoTasa = ($montoTotal > 0 && round($montoCobrado, 2) >= round($montoTotal, 2))
                 ? 'COBRANZA' : 'BCV';
@@ -544,6 +544,20 @@ class Mcargavenezuela extends Model {
         $monto1 = intval(substr($valor, 0, -2));
         $decimal = substr($valor, -2);
         return (float) ($monto1 . '.' . $decimal);
+    }
+
+    /**
+     * Monto de una celda XLSX. El banco envía texto ("42.630,00"), pero si
+     * alguien abre y guarda el archivo en Excel la celda puede quedar como
+     * NÚMERO (42630). parseMontoVe() trata "solo dígitos" como centavos
+     * (formato TXT) y lo dividiría entre 100 — una celda numérica ya está
+     * en bolívares, así que se toma tal cual.
+     */
+    private function montoCeldaXlsx($valor) {
+        if (is_int($valor) || is_float($valor)) {
+            return round((float) $valor, 2);
+        }
+        return $this->parseMontoVe((string) $valor);
     }
 
     private function parseMontoVe($valor) {
@@ -1363,9 +1377,9 @@ class Mcargavenezuela extends Model {
         if (!empty($faltantes)) {
             return array(
                 'ok' => false,
-                'msg' => 'No se guardó nada: falta tasa para la fecha de cobro de estas filas ('
+                'msg' => 'No se guardó nada: faltan ' . count($faltantes) . ' tasa(s) por cargar en el banco Venezuela ('
                     . 'cédula / fecha / tipo): ' . implode(', ', $faltantes)
-                    . '. Regístrela en Panel → Precio del Dólar y vuelva a intentar.',
+                    . '. Regístrelas en Panel → Precio del Dólar (banco Venezuela) y vuelva a intentar.',
             );
         }
 

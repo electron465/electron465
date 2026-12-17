@@ -11,7 +11,8 @@ $(function() {
 		changeYear: true,
 		maxDate: 0
 	});
-	cargarEstadoDolar();
+	// No se carga ningún banco por defecto: el usuario debe elegir uno.
+	limpiarEstadoDolar();
 });
 
 function soloDecimal(e) {
@@ -23,12 +24,32 @@ function soloDecimal(e) {
 	return /[0-9.,]/.test(tecla);
 }
 
+function hayBancoDolarSeleccionado() {
+	return ($("#cmbBancoDolar").val() || "") !== "";
+}
+
+/** "GENERAL" en el combo = banco '' (General) en el servidor. */
 function bancoDolarSeleccionado() {
-	return $("#cmbBancoDolar").val() || "";
+	var banco = $("#cmbBancoDolar").val() || "";
+	return banco === "GENERAL" ? "" : banco;
 }
 
 function cambiarBancoDolar() {
+	if (!hayBancoDolarSeleccionado()) {
+		limpiarEstadoDolar();
+		return;
+	}
 	cargarEstadoDolar();
+}
+
+function limpiarEstadoDolar() {
+	var aviso = "<p>Seleccione un banco para ver sus precios del dólar.</p>";
+	$("#estado_dolar_bcv").attr("class", "box-dolar warn").html(aviso);
+	$("#estado_dolar_cobranza").attr("class", "box-dolar warn").html(aviso);
+	$("#txtPrecioDolarBcv, #txtPrecioDolarCobranza").val("");
+	datosHistorial.resumen_dias = [];
+	datosHistorial.bitacora = [];
+	$("#contenedor_historial").html("<p>Seleccione un banco para ver su historial.</p>");
 }
 
 function cargarEstadoDolar() {
@@ -113,6 +134,9 @@ function mostrarTabHistorial(tab) {
 		$("#titulo_historial").text("Precio activo por día");
 		renderResumenDias(datosHistorial.resumen_dias);
 	}
+	if (!hayBancoDolarSeleccionado()) {
+		$("#contenedor_historial").html("<p>Seleccione un banco para ver su historial.</p>");
+	}
 }
 
 function etiquetaTipo(tipo) {
@@ -177,6 +201,11 @@ function formatoPrecio(val) {
 }
 
 function guardarPrecioDolar() {
+	if (!hayBancoDolarSeleccionado()) {
+		alert("Seleccione el banco al que corresponde el precio.");
+		$("#cmbBancoDolar").focus();
+		return;
+	}
 	var precioBcv = $("#txtPrecioDolarBcv").val();
 	var precioCobranza = $("#txtPrecioDolarCobranza").val();
 	var fecha = $("#txtFechaDolar").val();

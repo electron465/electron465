@@ -12,13 +12,13 @@
 	<tr>
 		<td>Linaje: <font color='#B70000'>(*)</font></td>
 		<td>
-			<select name="txtBsCobrado" id="txtBsCobrado" style="width: 400px;" onchange="muestra_nomina_bs(); togglePanelVenezuelaBs(); toggleBancoNominaBs();"></select>
+			<select name="txtBsCobrado" id="txtBsCobrado" style="width: 400px;" onchange="muestra_nomina_bs(); togglePanelVenezuelaBs(); toggleBancoNominaBs(); cargarPrecioDolarBs();"></select>
 		</td>
 	</tr>
 	<tr id="filaBancoNominaBs" style="display:none;">
 		<td>Banco (N&oacute;mina): <font color='#B70000'>(*)</font></td>
 		<td align="left" class="formulario">
-			<select name="txtBsBancoNomina" id="txtBsBancoNomina" style="width: 200px;">
+			<select name="txtBsBancoNomina" id="txtBsBancoNomina" style="width: 200px;" onchange="cargarPrecioDolarBs();">
 				<option value="VENEZUELA">VENEZUELA</option>
 				<option value="BICENTENARIO">BICENTENARIO</option>
 				<option value="BANFAN">BANFAN</option>

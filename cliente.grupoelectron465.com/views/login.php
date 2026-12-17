@@ -53,6 +53,7 @@ ob_start();
             <button type="submit" class="btn btn-primary btn-block">Iniciar Sesión</button>
         </form>
         <div class="form-footer">
+            <p><a href="<?php echo url('recuperar'); ?>">¿Olvidaste tu contraseña?</a></p>
             <p>¿No tienes una cuenta? <a href="<?php echo url('register'); ?>">Regístrate aquí</a></p>
         </div>
     </div>

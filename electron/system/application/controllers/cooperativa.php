@@ -2287,7 +2287,7 @@ class cooperativa extends Controller {
 					if (trim ( $numero_contrato [0] ) == 'N') {
 						$Credito->contrato_id = $this->maximo_valor ();
 						if ($Credito->contrato_id == "")
-							$Credito->contrato_id == "N-0052563";
+							$Credito->contrato_id = "N-0052563";
 						$numero_contrato = $Credito->contrato_id;
 					}
 				}
@@ -7013,6 +7013,8 @@ class cooperativa extends Controller {
 			$data ['Menu'] = $this->CMenu->getHtml_Menu ( $this->session->userdata ( 'nivel' ) );
 			$data ['Nivel'] = $this->session->userdata ( 'nivel' );
 			$data ['ubicacion'] = $this->session->userdata ( 'ubicacion' );
+			$this->load->model ( "archivo/marchivo", 'MArchivo' );
+			$data ['ubicaciones'] = $this->MArchivo->Ubicaciones ();
 			$this->load->view ( "archivo/archivo_cliente", $data );
 		} else {
 			$this->login ();
@@ -7022,17 +7024,31 @@ class cooperativa extends Controller {
 		$this->load->model ( "vistas/mvistas", 'MVista' );
 		echo $this->MVista->Carchivo ();
 	}
+	/*
+	 * Devuelve el numero de archivo que ya tiene la cedula (si lo tiene)
+	 */
+	public function Consulta_Numero_Carchivo() {
+		if ($this->session->userdata ( 'usuario' )) {
+			$this->load->model ( "archivo/marchivo", 'MArchivo' );
+			$ced = preg_replace ( '/[^0-9]/', '', isset ( $_POST ['cedula'] ) ? $_POST ['cedula'] : '' );
+			$numero = $ced !== '' ? $this->MArchivo->Numero_Por_Cedula ( $ced ) : null;
+			echo json_encode ( array (
+					'existe' => $numero !== null ? 1 : 0,
+					'numero' => $numero !== null ? $numero : ''
+			) );
+		} else {
+			$this->login ();
+		}
+	}
+	/*
+	 * Registra el archivo de una cedula nueva con el siguiente numero E-###
+	 */
 	public function Guarda_Carchivo() {
 		if ($this->session->userdata ( 'usuario' )) {
-			if ($this->session->userdata ( 'nivel' ) == 16) {
 				$this->load->model ( "archivo/marchivo", 'MArchivo' );
-				$res = $this->MArchivo->Guardar ( $_POST );
-				echo $res;
-			} else {
-				echo "El archivo solo puede ser registrado por usuarios de perfil ARCHIVO";
-			}
-			
-			// echo $_POST['productos'];
+				$ced = preg_replace ( '/[^0-9]/', '', isset ( $_POST ['cedula'] ) ? $_POST ['cedula'] : '' );
+				$ubc = isset ( $_POST ['ubicacion'] ) ? trim ( $_POST ['ubicacion'] ) : '';
+				echo json_encode ( $this->MArchivo->Registrar ( $ced, $ubc ) );
 		} else {
 			$this->login ();
 		}

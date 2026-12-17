@@ -444,8 +444,8 @@ function validarTasasVenezuela(oida, callback) {
             if (data.ok && data.faltantes && data.faltantes.length > 0) {
                 aviso = '<div style="margin-top:10px;padding:8px;background:#fff3cd;border:1px solid #ffc107;'
                     + 'border-radius:4px;color:#7a5b00;">'
-                    + '<strong>⚠ Atención:</strong> este archivo tiene fechas de cobro sin tasa BCV registrada — '
-                    + 'no podrá "Guardar Lote" hasta registrarlas en Panel &rarr; Precio del Dólar:<br>'
+                    + '<strong>⚠ Atención:</strong> faltan ' + data.faltantes.length + ' tasa(s) por cargar en el banco Venezuela — '
+                    + 'no podrá "Guardar Lote" hasta registrarlas en Panel &rarr; Precio del Dólar (banco Venezuela):<br>'
                     + '<b>' + data.faltantes.join(', ') + '</b></div>';
             }
             callback(aviso);

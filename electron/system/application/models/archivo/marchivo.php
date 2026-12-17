@@ -70,6 +70,103 @@ class MArchivo extends Model {
 
 	}
 
+	/**
+	 * Numero de archivo que ya tiene la cedula (o null si no tiene).
+	 * Si tiene varios, devuelve el de numero mas alto (el mas reciente).
+	 */
+	function Numero_Por_Cedula($ced) {
+		$q = $this -> db -> query("SELECT numero FROM t_archivo WHERE cedula = ? ORDER BY CAST(numero AS UNSIGNED) DESC LIMIT 1", array((int) $ced));
+		if ($q -> num_rows() > 0) {
+			return $q -> row() -> numero;
+		}
+		return null;
+	}
+
+	/**
+	 * Siguiente numero de archivo, tomado de un contador (t_archivo_consecutivo).
+	 * Arranca en 320 (ultimo numero real antes de este cambio) y cada llamada suma 1.
+	 * El UPDATE con LAST_INSERT_ID es atomico: dos guardados no reciben el mismo numero.
+	 */
+	function Siguiente_Numero() {
+		$this -> db -> query("CREATE TABLE IF NOT EXISTS t_archivo_consecutivo (id INT NOT NULL PRIMARY KEY, valor INT NOT NULL) ENGINE=InnoDB");
+		$this -> db -> query("INSERT IGNORE INTO t_archivo_consecutivo (id, valor) VALUES (1, 320)");
+		$this -> db -> query("UPDATE t_archivo_consecutivo SET valor = LAST_INSERT_ID(valor + 1) WHERE id = 1");
+		$q = $this -> db -> query("SELECT LAST_INSERT_ID() AS n");
+		return (int) $q -> row() -> n;
+	}
+
+	/**
+	 * Lista de ubicaciones (t_ubicacion) para el combo.
+	 */
+	function Ubicaciones() {
+		$lista = array();
+		$q = $this -> db -> query("SELECT descripcion FROM t_ubicacion ORDER BY descripcion");
+		foreach ($q -> result() as $fila) {
+			$lista[] = $fila -> descripcion;
+		}
+		return $lista;
+	}
+
+	/**
+	 * Registra el archivo de una cedula nueva con el siguiente numero.
+	 * Si no se indica ubicacion se asigna Merida (Principal).
+	 * Si la cedula ya tiene archivo, no crea nada y devuelve el numero existente.
+	 */
+	function Registrar($ced, $ubicacion) {
+		$respuesta = array('ok' => 0, 'numero' => '', 'msj' => '');
+		if ($ced === '') {
+			$respuesta['msj'] = 'Debe indicar la cedula';
+			return $respuesta;
+		}
+		if ($ubicacion === '') {
+			$ubicacion = 'Merida (Principal)';
+		}
+		$ubi = $this -> db -> query("SELECT descripcion FROM t_ubicacion WHERE descripcion = ?", array($ubicacion));
+		if ($ubi -> num_rows() == 0) {
+			$respuesta['msj'] = 'La ubicacion seleccionada no es valida';
+			return $respuesta;
+		}
+
+		// Bloqueo para que dos guardados simultaneos no tomen el mismo numero
+		$lock = $this -> db -> query("SELECT GET_LOCK('t_archivo_numero', 15) AS ok") -> row() -> ok;
+		if ($lock != 1) {
+			$respuesta['msj'] = 'El sistema esta ocupado, intente de nuevo';
+			return $respuesta;
+		}
+
+		$existente = $this -> Numero_Por_Cedula($ced);
+		if ($existente !== null) {
+			$respuesta['numero'] = $existente;
+			$respuesta['msj'] = 'Esta cedula ya tiene archivo';
+		} else {
+			$numero = $this -> Siguiente_Numero();
+			$datos = array(
+					'numero' => $numero,
+					'cedula' => (int) $ced,
+					'banco' => '',
+					'nomina' => '',
+					'contratos' => '',
+					'observa' => '',
+					'entregado' => '',
+					'recibido' => '',
+					'fecha' => date('Y-m-d'),
+					'tipo' => 0,
+					'empresa' => 0,
+					'ubicacion' => $ubicacion,
+					'perfil' => ''
+			);
+			if ($this -> db -> insert('t_archivo', $datos)) {
+				$respuesta['ok'] = 1;
+				$respuesta['numero'] = $numero;
+				$respuesta['msj'] = 'Archivo registrado';
+			} else {
+				$respuesta['msj'] = 'No se pudo registrar el archivo';
+			}
+		}
+		$this -> db -> query("SELECT RELEASE_LOCK('t_archivo_numero')");
+		return $respuesta;
+	}
+
 	function Historial_Cliente($ced) {
 		$archivo = "SELECT numero,cedula,CONCAT(primer_nombre,' ',segundo_nombre,' ',primer_apellido,' ',segundo_apellido)as nombre,
 		banco,nomina,contratos,observa,entregado,recibido,fecha,t_archivo.ubicacion,perfil,

@@ -250,25 +250,49 @@ function habilitarBotonGenerarBs(habilitar) {
 	$boton.toggleClass('ui-state-disabled', !habilitar);
 }
 
+/**
+ * Banco cuya tasa Cobranza usará el archivo — la misma regla del servidor
+ * (mgtxt_bolivares): el linaje, o en Cotero el banco de nómina elegido.
+ * '' = todavía no se puede saber (no se muestra ninguna tasa).
+ */
+function bancoTasaBs() {
+	var banco = ($("#txtBsCobrado option:selected").text() || "").toUpperCase();
+	if (banco.indexOf("COTERO") !== -1) {
+		return ($("#txtBsBancoNomina").val() || "").toUpperCase();
+	}
+	var bancos = ["VENEZUELA", "BICENTENARIO", "BANFAN"];
+	for (var i = 0; i < bancos.length; i++) {
+		if (banco.indexOf(bancos[i]) !== -1) {
+			return bancos[i];
+		}
+	}
+	return "";
+}
+
 function cargarPrecioDolarBs() {
 	habilitarBotonGenerarBs(false);
+	var bancoTasa = bancoTasaBs();
+	if (bancoTasa === "") {
+		$("#txtBsPrecioInfo").html('<span style="color:#555;">Seleccione el banco para ver su D&oacute;lar Cobranza.</span>');
+		return;
+	}
 	$.ajax({
 		url: sUrlPanel + "getPrecioDolarVigente",
 		type: "POST",
-		data: { tipo: "COBRANZA" },
+		data: { tipo: "COBRANZA", banco: bancoTasa },
 		dataType: "json",
 		success: function (data) {
 			if (data.ok && parseFloat(data.precio) > 0) {
 				$("#txtBsPrecioInfo").html(
-					'<strong>D&oacute;lar Cobranza vigente:</strong> '
+					'<strong>D&oacute;lar Cobranza vigente (' + bancoTasa + '):</strong> '
 					+ parseFloat(data.precio).toLocaleString('es-VE', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
 					+ ' Bs./USD &nbsp;|&nbsp; Fecha: <strong>' + data.fecha + '</strong>'
 				);
 				habilitarBotonGenerarBs(true);
 			} else {
 				$("#txtBsPrecioInfo").html(
-					'<span style="color:#b70000;"><strong>Sin D&oacute;lar Cobranza vigente.</strong> '
-					+ 'Reg&iacute;strelo en Panel de Control &rarr; Precio del D&oacute;lar.</span>'
+					'<span style="color:#b70000;"><strong>Sin D&oacute;lar Cobranza vigente para ' + bancoTasa + '.</strong> '
+					+ 'Reg&iacute;strelo en Panel de Control &rarr; Precio del D&oacute;lar (banco ' + bancoTasa + ').</span>'
 				);
 				habilitarBotonGenerarBs(false);
 			}

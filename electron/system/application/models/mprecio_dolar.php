@@ -11,9 +11,13 @@ class MPrecio_dolar extends Model {
 	const TIPO_BCV = 'BCV';
 	const TIPO_COBRANZA = 'COBRANZA';
 
-	/** '' (vacío) = "General" — tasa histórica sin banco asociado, o registro
-	 * manual que aplica a cualquier banco que no tenga su propia tasa ese día. */
+	/** '' (vacío) = "General" — tasa histórica sin banco asociado. Ya NO sirve
+	 * de respaldo para VENEZUELA/BICENTENARIO/BANFAN: cada uno usa solo su tasa. */
 	const BANCO_GENERAL = '';
+
+	/** Regla "no cambiar Dólar Cobranza si ya hay envíos con otra tasa ese día".
+	 * false = regla DESACTIVADA (temporal, a pedido). Poner true para reactivarla. */
+	const VALIDAR_CAMBIO_COBRANZA = false;
 
 	private $tbl = 't_precio_dolar';
 	private $tblBitacora = 't_precio_dolar_bitacora';
@@ -216,22 +220,23 @@ class MPrecio_dolar extends Model {
 	}
 
 	/**
-	 * @param string $banco '' = General. Si se pide un banco específico y no
-	 *   tiene ningún registro propio, cae en General como respaldo.
+	 * @param string $banco '' = General. Un banco específico solo usa SU propia
+	 *   tasa, sin respaldo en General — y solo la registrada por un usuario: los
+	 *   stubs diarios del banco (usuario='') se sembraron en su momento con el
+	 *   precio General, así que no cuentan como tasa propia del banco.
 	 */
 	public function getUltimoRegistroVigente($tipo = self::TIPO_BCV, $banco = self::BANCO_GENERAL) {
 		$tipo = $this->normalizarTipo($tipo);
 		$banco = $this->normalizarBanco($banco);
+		$condUsuario = $banco !== self::BANCO_GENERAL ? " AND `usuario` <> ''" : '';
 		$q = $this->db->query(
 			"SELECT * FROM `{$this->tbl}` WHERE precio > 0 AND `tipo` = " . $this->db->escape($tipo)
 			. " AND `banco` = " . $this->db->escape($banco)
+			. $condUsuario
 			. " ORDER BY `fecha` DESC, `oid` DESC LIMIT 1"
 		);
 		if ($q->num_rows() > 0) {
 			return $q->row();
-		}
-		if ($banco !== self::BANCO_GENERAL) {
-			return $this->getUltimoRegistroVigente($tipo, self::BANCO_GENERAL);
 		}
 		return null;
 	}
@@ -248,9 +253,7 @@ class MPrecio_dolar extends Model {
 		if ($q->num_rows() > 0) {
 			return $q->row();
 		}
-		if ($banco !== self::BANCO_GENERAL) {
-			return $this->getPrecioActivo($tipo, self::BANCO_GENERAL);
-		}
+		// Sin respaldo en General: cada banco usa solo su propia tasa.
 		return null;
 	}
 
@@ -267,10 +270,9 @@ class MPrecio_dolar extends Model {
 	 *
 	 * @param string $fecha Y-m-d
 	 * @param string $tipo TIPO_BCV | TIPO_COBRANZA
-	 * @param string $banco '' = General. Si se pide un banco específico y no
-	 *   tiene tasa propia registrada para esa fecha exacta, cae en General
-	 *   como respaldo (así no se rompe nada de lo ya cargado antes de que
-	 *   existiera esta columna).
+	 * @param string $banco '' = General. Un banco específico (VENEZUELA, BICENTENARIO,
+	 *   BANFAN) solo busca SU propia tasa: si no la tiene registrada para esa
+	 *   fecha exacta, devuelve null — no cae en General.
 	 * @return object|null fila con precio, fecha
 	 */
 	public function getPrecioPorFecha($fecha, $tipo = self::TIPO_BCV, $banco = self::BANCO_GENERAL) {
@@ -301,10 +303,6 @@ class MPrecio_dolar extends Model {
 		);
 		if ($qBit->num_rows() > 0) {
 			return $qBit->row();
-		}
-
-		if ($banco !== self::BANCO_GENERAL) {
-			return $this->getPrecioPorFecha($fecha, $tipo, self::BANCO_GENERAL);
 		}
 
 		return null;
@@ -448,6 +446,12 @@ class MPrecio_dolar extends Model {
 		if ($precio <= 0) {
 			return array('ok' => false, 'msg' => 'Ingrese un precio del dólar (' . $tipo . ') mayor a cero.');
 		}
+		if ($tipo === self::TIPO_COBRANZA) {
+			$bloqueo = $this->validarCambioCobranza($precio, $fecha, $banco);
+			if ($bloqueo !== '') {
+				return array('ok' => false, 'msg' => $bloqueo);
+			}
+		}
 
 		$hoy = date('Y-m-d');
 		$fechaRegistro = ($fecha === null || trim((string) $fecha) === '') ? $hoy : $this->normalizarFecha($fecha);
@@ -547,6 +551,13 @@ class MPrecio_dolar extends Model {
 			);
 		}
 
+		// Se valida ANTES de guardar cualquiera de las dos, para no dejar la
+		// BCV guardada y la Cobranza rechazada.
+		$bloqueo = $this->validarCambioCobranza($cobranza, $fecha, $banco);
+		if ($bloqueo !== '') {
+			return array('ok' => false, 'msg' => $bloqueo);
+		}
+
 		$resBcv = $this->guardar($bcv, $usuario, self::TIPO_BCV, $fecha, $banco);
 		if (!$resBcv['ok']) {
 			return $resBcv;
@@ -568,5 +579,65 @@ class MPrecio_dolar extends Model {
 			'msg' => $msj,
 			'estado' => $this->getEstadoPanel($banco)
 		);
+	}
+
+	/**
+	 * Política: el Dólar Cobranza de un banco para un día NO se puede cambiar
+	 * si ese día ya se generó algún archivo de envío (TXT/XLS) de ese banco con
+	 * otra tasa. El banco cobra los montos calculados con la tasa del envío, y
+	 * la respuesta se lee con la tasa registrada para la fecha: si se cambia
+	 * después, la lectura deja de cuadrar (caso 03/11/2026: envío @893,
+	 * tasa cambiada a 898, faltantes de centavos en cada cliente).
+	 *
+	 * Los envíos quedan en cpp_banco con la tasa en el nombre ("@893.0000") y
+	 * la fecha de generación en `fact` (Ymd). En Cotero la tasa es la del
+	 * banco de nómina, que va al final del nombre ("N<BANCO>").
+	 *
+	 * @return string '' si se permite; si no, el motivo para el usuario.
+	 */
+	public function validarCambioCobranza($precioNuevo, $fecha, $banco) {
+		if (!self::VALIDAR_CAMBIO_COBRANZA) {
+			return '';
+		}
+		date_default_timezone_set('America/Caracas');
+		$banco = $this->normalizarBanco($banco);
+		$fechaYmd = ($fecha === null || trim((string) $fecha) === '') ? date('Y-m-d') : $this->normalizarFecha($fecha);
+		if ($fechaYmd === '' || !$this->db->table_exists('cpp_banco')) {
+			return '';
+		}
+
+		$envios = $this->db->query(
+			"SELECT nmbr, lina FROM `cpp_banco` WHERE `fact` = " . $this->db->escape(str_replace('-', '', $fechaYmd))
+			. " AND `nmbr` LIKE '%@%'"
+		)->result();
+
+		$otrasTasas = array();
+		$cantidad = 0;
+		foreach ($envios as $envio) {
+			if (!preg_match('/@([0-9]+(?:\.[0-9]+)?)/', $envio->nmbr, $mTasa)) {
+				continue;
+			}
+			$bancoTasa = strtoupper(trim($envio->lina));
+			if ($bancoTasa === 'COTERO') {
+				$bancoTasa = preg_match('/\sN([A-Z]+)\s*$/', $envio->nmbr, $mBco) ? $mBco[1] : '';
+			}
+			if ($this->normalizarBanco($bancoTasa) !== $banco) {
+				continue;
+			}
+			$tasaEnvio = round((float) $mTasa[1], 4);
+			if (abs($tasaEnvio - round((float) $precioNuevo, 4)) > 0.00001) {
+				$otrasTasas[number_format($tasaEnvio, 2, ',', '.')] = true;
+				$cantidad++;
+			}
+		}
+		if ($cantidad === 0) {
+			return '';
+		}
+
+		$etiquetaBanco = $banco !== self::BANCO_GENERAL ? $banco : 'General';
+		return 'No se puede cambiar el Dólar Cobranza de ' . $etiquetaBanco . ' del ' . date('d/m/Y', strtotime($fechaYmd))
+			. ' a ' . number_format((float) $precioNuevo, 2, ',', '.') . ': ese día ya se generaron ' . $cantidad
+			. ' archivo(s) de envío al banco con la tasa ' . implode(' / ', array_keys($otrasTasas)) . '. '
+			. 'El banco cobra con la tasa del envío; si se cambia, la respuesta del banco no cuadrará.';
 	}
 }

@@ -289,8 +289,9 @@ class Mrespuestabanco extends Model {
         if (!$tasaBcv) {
             return array(
                 'ok' => false,
-                'msg' => 'No hay tasa BCV registrada para la fecha de nómina (' . $fechaNomina . '). '
-                    . 'Regístrela en Panel → Precio del Dólar antes de continuar.',
+                'msg' => 'No hay tasa BCV del banco ' . strtoupper(trim($arch->banco))
+                    . ' registrada para la fecha de nómina (' . $fechaNomina . '). '
+                    . 'Regístrela en Panel → Precio del Dólar (banco ' . strtoupper(trim($arch->banco)) . ') antes de continuar.',
                 'aplicadas' => 0,
                 'rechazadas' => 0,
             );
@@ -300,8 +301,9 @@ class Mrespuestabanco extends Model {
         if (!$tasaCobranza) {
             return array(
                 'ok' => false,
-                'msg' => 'No hay tasa Dólar Cobranza registrada para la fecha de nómina (' . $fechaNomina . '). '
-                    . 'Regístrela en Panel → Precio del Dólar antes de continuar.',
+                'msg' => 'No hay tasa Dólar Cobranza del banco ' . strtoupper(trim($arch->banco))
+                    . ' registrada para la fecha de nómina (' . $fechaNomina . '). '
+                    . 'Regístrela en Panel → Precio del Dólar (banco ' . strtoupper(trim($arch->banco)) . ') antes de continuar.',
                 'aplicadas' => 0,
                 'rechazadas' => 0,
             );
@@ -516,12 +518,17 @@ class Mrespuestabanco extends Model {
     /**
      * @param string $tipo 'BCV' | 'COBRANZA' (MPrecio_dolar::TIPO_BCV | TIPO_COBRANZA)
      * @param string $banco Banco propio de la tasa (BANFAN/BICENTENARIO/...). Si no
-     *   tiene tasa propia para esa fecha, MPrecio_dolar cae en General como respaldo.
+     *   tiene tasa propia para esa fecha, devuelve null (no hay respaldo en General).
      * @return array|null ['precio'=>float,'fecha'=>'Y-m-d']
      */
     public function resolverTasaPorFecha($fecha, $tipo = null, $banco = '') {
         $CI =& get_instance();
         $CI->load->model('mprecio_dolar', 'MPrecio_dolar');
+        // Solo la tasa del propio banco: un banco vacío o no reconocido
+        // caería en General dentro de MPrecio_dolar, así que se rechaza aquí.
+        if (!in_array(strtoupper(trim($banco)), $CI->MPrecio_dolar->bancosValidos(), true)) {
+            return null;
+        }
         $tipo = $tipo !== null ? $tipo : 'BCV';
         $row = $CI->MPrecio_dolar->getPrecioPorFecha($fecha, $tipo, $banco);
         if (!$row || (float) $row->precio <= 0) {

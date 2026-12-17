@@ -32,14 +32,16 @@
 				<td style="width:160px;">Banco:</td>
 				<td>
 					<select id="cmbBancoDolar" class="inputxt" style="width:200px;" onchange="cambiarBancoDolar();">
-						<option value="">General</option>
+						<option value="">-- Seleccione un banco --</option>
+						<option value="GENERAL">General (solo referencia)</option>
 						<option value="VENEZUELA">Venezuela</option>
 						<option value="BICENTENARIO">Bicentenario</option>
 						<option value="BANFAN">Banfan</option>
 					</select>
 					<span style="font-size:11px;color:#555;margin-left:8px;">
-						Cada banco negocia su propia tasa Cobranza. "General" es la tasa de respaldo:
-						se usa si un banco no tiene registrada la suya propia ese día.
+						Cada banco negocia su propia tasa (BCV y Cobranza). Al cargar la respuesta
+						de un banco solo se usa la tasa registrada en ese mismo banco.
+						"General" es solo de referencia: no se usa como respaldo de ningún banco.
 					</span>
 				</td>
 			</tr>
@@ -47,10 +49,10 @@
 	</div>
 
 	<div id="estado_dolar_bcv" class="box-dolar warn">
-		<p>Cargando estado BCV...</p>
+		<p>Seleccione un banco para ver sus precios del dólar.</p>
 	</div>
 	<div id="estado_dolar_cobranza" class="box-dolar warn">
-		<p>Cargando estado Cobranza...</p>
+		<p>Seleccione un banco para ver sus precios del dólar.</p>
 	</div>
 
 	<div class="box-dolar" style="max-width:900px;">
