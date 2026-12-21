@@ -65,7 +65,7 @@ function abrirPresupuestoDesdeBuzon() {
 	if (typeof consultar_clientes === "function") {
 		consultar_clientes();
 	}
-	$("#tabs").tabs("option", "selected", 3);
+	$("#tabs").tabs("option", "selected", 1);
 }
 
 function cargarDatosPresupuestoCliente() {
