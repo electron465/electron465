@@ -7,6 +7,7 @@ $( function() {
 	CProgramadas();
 	Rechazos();
 	Aceptaciones();
+	PresupuestosPendientes();
 	var dates = $( "#fecha_desde, #fecha_hasta" ).datepicker({
 		showOn: "button",
 		buttonImage: sImg + "calendar.gif",
@@ -78,6 +79,60 @@ function Aceptaciones() {
 	});
 }
 
+
+function verPresupuestoBuzon(cedula) {
+	window.location = sUrlP + "registrar?cedula=" + encodeURIComponent(cedula) + "&presupuesto=1";
+}
+
+function esquemaPresupuestosBuzon(lista) {
+	var cabezera = {
+		1: { titulo: "Nro", atributos: "width:50px", buscar: 0 },
+		2: { titulo: "Fecha", atributos: "width:140px", buscar: 0 },
+		3: { titulo: "Cedula", atributos: "width:90px", buscar: 0 },
+		4: { titulo: "Cliente", atributos: "width:280px", buscar: 0 },
+		5: { titulo: "Contratos", atributos: "width:80px" },
+		6: { titulo: "Total", atributos: "width:90px" },
+		7: { titulo: "Ver", tipo: "enlace", funcion: "verPresupuestoBuzon", parametro: "3", metodo: 1, ruta: sUrl + "system/img/botones/abrir.png", atributos: "width:40px;text-align:center;", mantiene: 0 }
+	};
+	var cuerpo = {};
+	$.each(lista, function(i, item) {
+		cuerpo[i + 1] = {
+			1: item.id,
+			2: item.fecha,
+			3: item.cedula,
+			4: item.nombre,
+			5: item.contratos,
+			6: Number(item.total).toFixed(2),
+			7: ""
+		};
+	});
+	return { Cabezera: cabezera, Cuerpo: cuerpo, Paginador: 10, Origen: "json" };
+}
+
+function PresupuestosPendientes() {
+	$.ajax({
+		url: sUrlP + "listarPresupuestosPendientes",
+		type: "POST",
+		dataType: "json",
+		success: function(resp) {
+			if (!resp || !resp.ok) {
+				$("#PresupuestosPendientes").html((resp && resp.msg) ? resp.msg : "No se pudieron cargar los presupuestos pendientes.");
+				return;
+			}
+			if (!resp.presupuestos || resp.presupuestos.length === 0) {
+				$("#PresupuestosPendientes").html("No hay presupuestos pendientes.");
+				return;
+			}
+			var grid = new TGrid(esquemaPresupuestosBuzon(resp.presupuestos), "PresupuestosPendientes", "");
+			grid.SetName("PresupuestosPendientes");
+			grid.SetNumeracion(true);
+			grid.Generar();
+		},
+		error: function() {
+			$("#PresupuestosPendientes").html("No se pudieron cargar los presupuestos pendientes.");
+		}
+	});
+}
 
 function Pendientes() {
 	strUrl_Proceso = sUrlP + "Pendientes";

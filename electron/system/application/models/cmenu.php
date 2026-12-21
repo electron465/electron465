@@ -36,6 +36,7 @@ class CMenu extends Model {
 					<li id="tra" class="active"><a href="Panel_Traslado"><span>Traslados Masivos</span></a></li>
 					<li id="ssoli" class="active"><a href="subir_solicitud"><span>Expedientes Solicitud</span></a></li>
 					<li id="ssoli" class="active"><a href="panelPlanes"><span>Configurar Plan Corporativo</span></a></li>
+					<li id="stipoplan" class="active"><a href="panelTipoPlan"><span>Tipos de plan</span></a></li>
 					<li id="sdolar" class="active"><a href="panelDolar"><span>Precio del Dolar</span></a></li>
 					<li id="scorreo" class="active"><a href="panelCorreo"><span>Correo SES</span></a></li>
 				</ul>

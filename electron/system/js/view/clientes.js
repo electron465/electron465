@@ -636,6 +636,12 @@ function consultar_clientes() {
 				}
 			}
 			$("#carga_busqueda").dialog('close');
+			if (typeof cargarDatosPresupuestoCliente === "function") {
+				cargarDatosPresupuestoCliente();
+			}
+			if (typeof cargarPresupuestosPendientes === "function") {
+				cargarPresupuestosPendientes();
+			}
 		}
 	});
 
