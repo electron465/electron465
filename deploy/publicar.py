@@ -1,5 +1,7 @@
 """Sube el código de Electron. No toca la base, la URL ni los archivos del servidor."""
 
+import hashlib
+import io
 import os
 import sys
 from ftplib import FTP, error_perm
@@ -26,6 +28,9 @@ PREFIJOS = (
     "system/logs/",
     "system/cache/",
 )
+
+MANIFIESTO = REMOTO + "/.deploy-manifest.sha256"
+TEXTO = {".php", ".js", ".css", ".html", ".htm", ".json", ".xml", ".txt"}
 
 
 def incluir(relativo: str) -> bool:
@@ -61,6 +66,43 @@ def asegurar(ftp: FTP, carpeta: str, creadas: set[str]) -> None:
     creadas.add(carpeta)
 
 
+def resumen(ruta: Path) -> str:
+    digest = hashlib.sha256()
+    with ruta.open("rb") as handle:
+        for bloque in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(bloque)
+    return digest.hexdigest()
+
+
+def leer_manifiesto(ftp: FTP) -> dict[str, str] | None:
+    buffer = io.BytesIO()
+    try:
+        ftp.retrbinary("RETR " + MANIFIESTO, buffer.write)
+    except error_perm:
+        return None
+    guardado: dict[str, str] = {}
+    for linea in buffer.getvalue().decode("utf-8", "replace").splitlines():
+        partes = linea.split("  ", 1)
+        if len(partes) == 2 and len(partes[0]) == 64:
+            guardado[partes[1]] = partes[0]
+    return guardado
+
+
+def resumen_remoto(ftp: FTP, destino: str) -> str | None:
+    digest = hashlib.sha256()
+    try:
+        ftp.retrbinary("RETR " + destino, digest.update)
+    except error_perm:
+        return None
+    return digest.hexdigest()
+
+
+def guardar_manifiesto(ftp: FTP, actual: dict[str, str]) -> None:
+    lineas = [f"{actual[nombre]}  {nombre}\n" for nombre in sorted(actual)]
+    buffer = io.BytesIO("".join(lineas).encode("utf-8"))
+    ftp.storbinary("STOR " + MANIFIESTO, buffer)
+
+
 def main() -> None:
     archivos = candidatos()
     if not archivos:
@@ -73,25 +115,35 @@ def main() -> None:
 
     ftp = FTP(os.environ["FTP_HOST"], timeout=60)
     ftp.login(os.environ["FTP_USER"], os.environ["FTP_PASSWORD"])
+    previo = leer_manifiesto(ftp)
     creadas: set[str] = set()
     subidos = 0
     iguales = 0
+    actual: dict[str, str] = {}
     for ruta in archivos:
         relativo = ruta.relative_to(RAIZ).as_posix()
         destino = f"{REMOTO}/{relativo}"
-        local = ruta.stat().st_size
-        try:
-            remoto = ftp.size(destino)
-        except error_perm:
-            remoto = None
-        if remoto == local:
+        digest = resumen(ruta)
+        actual[relativo] = digest
+        if previo is not None and previo.get(relativo) == digest:
             iguales += 1
             continue
+        if previo is None:
+            try:
+                remoto = ftp.size(destino)
+            except error_perm:
+                remoto = None
+            if remoto == ruta.stat().st_size and (
+                ruta.suffix.lower() not in TEXTO or resumen_remoto(ftp, destino) == digest
+            ):
+                iguales += 1
+                continue
         asegurar(ftp, destino.rsplit("/", 1)[0], creadas)
         with ruta.open("rb") as handle:
             ftp.storbinary("STOR " + destino, handle)
         subidos += 1
         print("subido", relativo)
+    guardar_manifiesto(ftp, actual)
     ftp.quit()
     print("publicados", subidos, "sin cambio", iguales)
 
