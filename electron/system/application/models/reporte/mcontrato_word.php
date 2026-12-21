@@ -66,8 +66,9 @@ class MContrato_word extends Model {
 	function persona($cedula) {
 		$consulta = $this->db->query(
 			"SELECT p.documento_id, p.nacionalidad, p.primer_nombre, p.segundo_nombre,
-				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.calle,
-				p.avenida, p.sector, p.ciudad, p.ubicacion, p.correo, i.nombre AS institucion
+				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.parroquia,
+				p.urbanizacion, p.calle, p.avenida, p.sector, p.ciudad, p.ubicacion,
+				p.correo, i.nombre AS institucion
 			FROM t_personas p
 			LEFT JOIN t_institucion i ON i.id = p.insti
 			WHERE p.documento_id = " . (int) $cedula . " LIMIT 1"
@@ -138,39 +139,76 @@ class MContrato_word extends Model {
 
 	function direccion($row) {
 		$partes = explode('|', (string) $row->sector);
-		$sector = isset($partes[0]) ? trim($partes[0]) : '';
-		$ciudad = isset($partes[1]) ? trim($partes[1]) : '';
-		$estado = isset($partes[2]) ? trim($partes[2]) : '';
+		$sector = isset($partes[0]) ? $this->valorDireccion($partes[0]) : '';
+		$ciudad = isset($partes[1]) ? $this->valorDireccion($partes[1]) : '';
+		$estado = isset($partes[2]) ? $this->valorDireccion($partes[2]) : '';
 		if ($ciudad === '') {
-			$ciudad = trim((string) $row->ciudad);
+			$ciudad = $this->valorDireccion(isset($row->ciudad) ? $row->ciudad : '');
 		}
 		if ($estado === '') {
-			$estado = trim((string) $row->ubicacion);
+			$estado = $this->valorDireccion(isset($row->ubicacion) ? $row->ubicacion : '');
 		}
 		$trozos = array();
+		$urbanizacion = $this->valorDireccion(isset($row->urbanizacion) ? $row->urbanizacion : '');
+		$parroquia = $this->valorDireccion(isset($row->parroquia) ? $row->parroquia : '');
+		if ($urbanizacion !== '') {
+			$trozos[] = $this->etiquetarDireccion($urbanizacion, 'Urbanización');
+		}
+		if ($parroquia !== '') {
+			$trozos[] = $this->etiquetarDireccion($parroquia, 'Parroquia');
+		}
 		if ($sector !== '') {
-			$trozos[] = 'Sector ' . $sector;
+			$trozos[] = $this->etiquetarDireccion($sector, 'Sector');
 		}
-		if (trim((string) $row->avenida) !== '') {
-			$trozos[] = trim($row->avenida);
+		$avenida = $this->valorDireccion(isset($row->avenida) ? $row->avenida : '');
+		$calle = $this->valorDireccion(isset($row->calle) ? $row->calle : '');
+		$direccion = $this->valorDireccion(isset($row->direccion) ? $row->direccion : '');
+		$municipio = $this->valorDireccion(isset($row->municipio) ? $row->municipio : '');
+		if ($avenida !== '') {
+			$trozos[] = $this->etiquetarDireccion($avenida, 'Avenida');
 		}
-		if (trim((string) $row->calle) !== '') {
-			$trozos[] = trim($row->calle);
+		if ($calle !== '') {
+			$trozos[] = $this->etiquetarDireccion($calle, 'Calle');
 		}
-		if (trim((string) $row->direccion) !== '') {
-			$trozos[] = 'casa ' . trim($row->direccion);
+		if ($direccion !== '') {
+			$trozos[] = $this->etiquetarDireccion($direccion, 'Casa Nro.');
 		}
-		if (trim((string) $row->municipio) !== '') {
-			$trozos[] = 'Municipio ' . trim($row->municipio);
+		if ($municipio !== '') {
+			$trozos[] = $this->etiquetarDireccion($municipio, 'Municipio');
 		}
-		$texto = implode(' ', $trozos);
 		if ($ciudad !== '') {
-			$texto .= ($texto === '' ? '' : ', ') . $ciudad;
+			$trozos[] = $this->etiquetarDireccion($ciudad, 'Ciudad');
 		}
 		if ($estado !== '') {
-			$texto .= ' estado ' . $estado;
+			$trozos[] = $this->etiquetarDireccion($estado, 'Estado');
 		}
+		$texto = implode(', ', $trozos);
 		return $this->utf8(trim($texto));
+	}
+
+	function valorDireccion($valor) {
+		$valor = trim((string) $valor);
+		if ($valor === '') {
+			return '';
+		}
+		$normalizado = mb_strtoupper($valor, 'UTF-8');
+		$normalizado = trim($normalizado);
+		if (in_array($normalizado, array('NO', 'NO POSEE', 'NO TIENE', 'N/A', 'NA', 'S/N', 'SN', '-', '--', '----------', 'NULL'), true)) {
+			return '';
+		}
+		return $valor;
+	}
+
+	function etiquetarDireccion($valor, $etiqueta) {
+		$valor = trim((string) $valor);
+		$etiqueta = trim((string) $etiqueta);
+		if ($valor === '' || $etiqueta === '') {
+			return $valor;
+		}
+		if (preg_match('/^' . preg_quote($etiqueta, '/') . '\b/i', $valor)) {
+			return $valor;
+		}
+		return $etiqueta . ' ' . $valor;
 	}
 
 	function reemplazar($xml, $reemplazos) {
@@ -426,8 +464,8 @@ class MContrato_word extends Model {
 			str_repeat('_', 16) => $cuando['mes'],
 			'202___' => $cuando['anio'],
 		));
-		$xml = $this->insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio);
-		$xml = $this->negritaDatos($xml, $datos);
+		$xml = $this->insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio , $nomina);
+		$xml = $this->negritaDatos($xml, $datos, $nomina);
 		$zip->addFromString('word/document.xml', $xml);
 		$zip->close();
 
@@ -441,7 +479,7 @@ class MContrato_word extends Model {
 		exit;
 	}
 
-	function insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio) {
+	function insertarAnexoA($zip, $xml, $datos, $total, $cuota, $cuotas, $periocidad, $inicio, $nomina = '') {
 		$plantilla = APPPATH . 'formatos/anexo_a.docx';
 		if (!is_file($plantilla)) {
 			show_error('No está la plantilla del Anexo A.', 500);
@@ -464,8 +502,8 @@ class MContrato_word extends Model {
 		$hoja = $this->llenar($hoja, 'Yo,', array(
 			str_repeat('_', 68) => $datos['direccion'],
 			str_repeat('_', 50) => $datos['nombre'],
-			str_repeat('_', 42) => $datos['institucion'],
-			str_repeat('_', 26) => $datos['condicion_texto'],
+			str_repeat('_', 42) => $nomina,
+			str_repeat('_', 26) => $datos['cargo'],
 			'V-' . str_repeat('_', 18) => $datos['cedula'],
 		));
 		$cambios = array(
@@ -691,13 +729,17 @@ class MContrato_word extends Model {
 		}
 	}
 
-	function negritaDatos($xml, $datos) {
+	function negritaDatos($xml, $datos, $nomina = '') {
 		$valores = array();
-		foreach (array('nombre', 'cedula', 'direccion', 'institucion', 'telefono', 'correo', 'rif') as $clave) {
+		foreach (array('nombre', 'cedula', 'direccion', 'institucion', 'cargo', 'telefono', 'correo', 'rif') as $clave) {
 			$valor = isset($datos[$clave]) ? trim((string) $datos[$clave]) : '';
 			if (strlen($valor) >= 3) {
 				$valores[$valor] = $valor;
 			}
+		}
+		$nomina = trim((string) $nomina);
+		if (strlen($nomina) >= 3) {
+			$valores[$nomina] = $nomina;
 		}
 		$valores['J-29837846-8'] = 'J-29837846-8';
 		if (count($valores) === 0) {
@@ -1137,8 +1179,9 @@ class MContrato_word extends Model {
 	function datosAnexo($cedula, $nomina) {
 		$consulta = $this->db->query(
 			"SELECT p.documento_id, p.nacionalidad, p.primer_nombre, p.segundo_nombre,
-				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.calle,
-				p.avenida, p.sector, p.ciudad, p.ubicacion, p.telefono, p.celular, p.correo,
+				p.primer_apellido, p.segundo_apellido, p.direccion, p.municipio, p.parroquia,
+				p.urbanizacion, p.calle, p.avenida, p.sector, p.ciudad, p.ubicacion,
+				p.telefono, p.celular, p.correo,
 				p.rif, p.estado_civil, p.fecha_nacimiento, p.cargo_actual, p.fecha_ingreso,
 				p.banco_1, p.cuenta_1, p.titular, p.ingreso_mensual, i.nombre AS institucion
 			FROM t_personas p
