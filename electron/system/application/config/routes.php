@@ -45,6 +45,18 @@ $route['scaffolding_trigger'] = "";
 
 // Módulos nuevos: compatibilidad con URLs antiguas bajo cooperativa/ (sin modificar cooperativa.php en producción)
 $route['cooperativa/panelDolar'] = 'panel/panelDolar';
+$route['cooperativa/panelTipoPlan'] = 'panel/panelTipoPlan';
+$route['cooperativa/listarTiposPlan'] = 'panel/listarTiposPlan';
+$route['cooperativa/guardarTipoPlan'] = 'panel/guardarTipoPlan';
+$route['cooperativa/datosPresupuestoCliente'] = 'panel/datosPresupuestoCliente';
+$route['cooperativa/calcularPresupuesto'] = 'panel/calcularPresupuesto';
+$route['cooperativa/crearPresupuesto'] = 'panel/crearPresupuesto';
+$route['cooperativa/guardarPresupuesto'] = 'panel/guardarPresupuesto';
+$route['cooperativa/listarPresupuestosPendientes'] = 'panel/listarPresupuestosPendientes';
+$route['cooperativa/crearPresupuestoGuardado'] = 'panel/crearPresupuestoGuardado';
+$route['cooperativa/eliminarPresupuesto'] = 'panel/eliminarPresupuesto';
+$route['cooperativa/descargarPresupuesto'] = 'panel/descargarPresupuesto';
+$route['cooperativa/descargarPresupuesto/(:num)'] = 'panel/descargarPresupuesto/$1';
 $route['cooperativa/panelCorreo'] = 'panel/panelCorreo';
 $route['cooperativa/getPrecioDolarEstado'] = 'panel/getPrecioDolarEstado';
 $route['cooperativa/guardarPrecioDolar'] = 'panel/guardarPrecioDolar';

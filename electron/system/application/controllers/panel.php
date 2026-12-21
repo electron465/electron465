@@ -265,4 +265,251 @@ class panel extends Controller {
             'debug' => true,
         )));
     }
+
+    private function puedePresupuesto() {
+        return (bool) $this->session->userdata('usuario');
+    }
+
+    function panelTipoPlan() {
+        if (!$this->session->userdata('usuario')) {
+            $this->login();
+            return;
+        }
+        if (!$this->puedeAdministrarCorreo()) {
+            echo 'No tiene permiso para acceder a este módulo.';
+            return;
+        }
+        $data['Menu'] = $this->CMenu->getHtml_Menu($this->session->userdata('nivel'));
+        $data['Nivel'] = $this->session->userdata('nivel');
+        $this->load->view('panel/panelTipoPlan', $data);
+    }
+
+    function listarTiposPlan() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $soloActivos = isset($_POST['activos']) && $_POST['activos'] == '1';
+        echo json_encode(array('ok' => true, 'planes' => $this->MPresupuesto->listarPlanes($soloActivos)));
+    }
+
+    function guardarTipoPlan() {
+        if (!$this->session->userdata('usuario') || !$this->puedeAdministrarCorreo()) {
+            echo json_encode(array('ok' => false, 'msg' => 'No tiene permiso para guardar planes.'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $id = isset($_POST['id']) ? $_POST['id'] : 0;
+        $nombre = isset($_POST['nombre']) ? $_POST['nombre'] : '';
+        $porcentaje = isset($_POST['porcentaje']) ? $_POST['porcentaje'] : '';
+        echo json_encode($this->MPresupuesto->guardarPlan($id, $nombre, $porcentaje));
+    }
+
+    function datosPresupuestoCliente() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $cedula = isset($_POST['cedula']) ? $_POST['cedula'] : '';
+        echo json_encode($this->MPresupuesto->datosCliente($cedula));
+    }
+
+    function calcularPresupuesto() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $lineas = json_decode(isset($_POST['lineas']) ? $_POST['lineas'] : '[]', true);
+        echo json_encode($this->MPresupuesto->calcularLineas($lineas));
+    }
+
+    function crearPresupuesto() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $lineas = json_decode(isset($_POST['lineas']) ? $_POST['lineas'] : '[]', true);
+        $cedula = isset($_POST['cedula']) ? $_POST['cedula'] : '';
+        echo json_encode($this->MPresupuesto->crear($cedula, $lineas, array(
+            'usuario' => $this->session->userdata('usuario'),
+            'ubicacion' => $this->session->userdata('ubicacion'),
+            'nivel' => $this->session->userdata('nivel'),
+        )));
+    }
+
+    function guardarPresupuesto() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $lineas = json_decode(isset($_POST['lineas']) ? $_POST['lineas'] : '[]', true);
+        $cedula = isset($_POST['cedula']) ? $_POST['cedula'] : '';
+        echo json_encode($this->MPresupuesto->guardarSolicitud($cedula, $lineas, array(
+            'usuario' => $this->session->userdata('usuario'),
+            'ubicacion' => $this->session->userdata('ubicacion'),
+        )));
+    }
+
+    function listarPresupuestosPendientes() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $cedula = isset($_POST['cedula']) ? $_POST['cedula'] : '';
+        echo json_encode($this->MPresupuesto->listarPendientes($cedula));
+    }
+
+    function eliminarPresupuesto() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $id = isset($_POST['id']) ? $_POST['id'] : 0;
+        echo json_encode($this->MPresupuesto->eliminarSolicitud($id));
+    }
+
+    function crearPresupuestoGuardado() {
+        if (!$this->puedePresupuesto()) {
+            echo json_encode(array('ok' => false, 'msg' => 'Sesión expirada'));
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $id = isset($_POST['id']) ? $_POST['id'] : 0;
+        echo json_encode($this->MPresupuesto->crearDesdeSolicitud($id, array(
+            'usuario' => $this->session->userdata('usuario'),
+            'ubicacion' => $this->session->userdata('ubicacion'),
+            'nivel' => $this->session->userdata('nivel'),
+        )));
+    }
+
+    function descargarPresupuesto($id = 0) {
+        if (!$this->puedePresupuesto()) {
+            $this->login();
+            return;
+        }
+        $this->load->model('mpresupuesto', 'MPresupuesto');
+        $id = (int) $id;
+        $datos = $this->MPresupuesto->datosDescarga($id);
+        if (!$datos['ok']) {
+            echo $datos['msg'];
+            return;
+        }
+        $this->load->library('pdf');
+        $pdf = $this->pdf;
+        $pdf->SetCreator('Electron');
+        $pdf->SetTitle('Presupuesto ' . $datos['solicitud']['id']);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->AddPage();
+        $pdf->SetFont('dejavusans', 'B', 16);
+        $pdf->Cell(0, 10, 'Presupuesto', 0, 1, 'C');
+        $pdf->Ln(4);
+        $pdf->SetFont('dejavusans', 'B', 11);
+        $pdf->Cell(0, 7, 'Datos del cliente', 0, 1);
+        $cliente = $datos['cliente'];
+        $linajes = array();
+        foreach ($datos['lineas'] as $lineaLinaje) {
+            $linajeLinea = trim((string) $lineaLinaje['linaje']);
+            if ($linajeLinea !== '' && !in_array($linajeLinea, $linajes, true)) {
+                $linajes[] = $linajeLinea;
+            }
+        }
+        $ingreso = $cliente['ingreso_mensual'];
+        if (is_numeric($ingreso)) {
+            $ingreso = number_format((float) $ingreso, 2, '.', '');
+        }
+        $margenes = $pdf->getMargins();
+        $anchoUtil = $pdf->getPageWidth() - $margenes['left'] - $margenes['right'];
+        $filasCliente = array(
+            array('Nombre', $cliente['nombre']),
+            array('Cédula', $cliente['cedula']),
+            array('Linaje', implode(', ', $linajes)),
+            array('Institución', $cliente['institucion']),
+            array('Ingreso mensual', $ingreso),
+            array('Ciudad', $cliente['ciudad']),
+        );
+        foreach ($filasCliente as $filaCliente) {
+            $this->filaPresupuesto($pdf, $filaCliente[0], $filaCliente[1], $anchoUtil);
+        }
+        foreach ($datos['lineas'] as $indice => $linea) {
+            $pdf->Ln(4);
+            $pdf->SetFont('dejavusans', 'B', 11);
+            $pdf->Cell(0, 7, 'Contrato ' . ($indice + 1), 0, 1, 'C');
+            $mitad = $anchoUtil / 2;
+            $filasContrato = array(
+                array('Tipo', $linea['tipo_nombre'], 'Monto solicitado', number_format($linea['capital'], 2, '.', '')),
+                array('Linaje', $linea['linaje'], 'Cuota', number_format($linea['cuota'], 2, '.', '')),
+                array('Periodicidad', $linea['periocidad_nombre'], 'Meses', $linea['meses']),
+                array('Total', number_format($linea['total'], 2, '.', ''), '', ''),
+                array('Inicio de cobro', $this->fechaPresupuesto($linea['inicio']), 'Fin de cobro', $this->fechaPresupuesto($linea['fin'])),
+            );
+            foreach ($filasContrato as $filaContrato) {
+                $this->filaDoblePresupuesto($pdf, $filaContrato[0], $filaContrato[1], $filaContrato[2], $filaContrato[3], $margenes['left'], $mitad);
+            }
+            $pdf->Ln(3);
+            $colCuota = 40;
+            $colFecha = 45;
+            $colMonto = 40;
+            $anchoTabla = $colCuota + $colFecha + $colMonto;
+            $xTabla = ($pdf->getPageWidth() - $anchoTabla) / 2;
+            $pdf->SetFont('dejavusans', 'B', 10);
+            $pdf->SetX($xTabla);
+            $pdf->Cell($colCuota, 7, 'Cuota', 1, 0, 'C');
+            $pdf->Cell($colFecha, 7, 'Fecha', 1, 0, 'C');
+            $pdf->Cell($colMonto, 7, 'Monto', 1, 1, 'C');
+            $pdf->SetFont('dejavusans', '', 10);
+            foreach ($linea['pagos'] as $pago) {
+                $pdf->SetX($xTabla);
+                $pdf->Cell($colCuota, 6, 'Cuota ' . $pago['numero'], 1, 0, 'C');
+                $pdf->Cell($colFecha, 6, $pago['fecha'], 1, 0, 'C');
+                $pdf->Cell($colMonto, 6, number_format($pago['monto'], 2, '.', ''), 1, 1, 'C');
+            }
+        }
+        $pdf->Ln(5);
+        $pdf->SetFont('dejavusans', 'B', 11);
+        $pdf->Cell(0, 7, 'Total del presupuesto: ' . number_format($datos['solicitud']['total'], 2, '.', ''), 0, 1, 'C');
+        $pdf->Output('presupuesto-' . $datos['solicitud']['id'] . '.pdf', 'D');
+    }
+
+    private function fechaPresupuesto($fecha) {
+        $partes = explode('-', (string) $fecha);
+        if (count($partes) === 3) {
+            return $partes[2] . '/' . $partes[1] . '/' . $partes[0];
+        }
+        return $fecha;
+    }
+
+    private function filaPresupuesto($pdf, $etiqueta, $valor, $ancho) {
+        $pdf->SetFont('dejavusans', 'B', 10);
+        $pdf->Cell(38, 6, $etiqueta . ':', 0, 0);
+        $pdf->SetFont('dejavusans', '', 10);
+        $pdf->MultiCell($ancho - 38, 6, (string) $valor, 0, 'L');
+    }
+
+    private function filaDoblePresupuesto($pdf, $etiquetaIzq, $valorIzq, $etiquetaDer, $valorDer, $izquierda, $mitad) {
+        $y = $pdf->GetY();
+        $pdf->SetFont('dejavusans', 'B', 10);
+        $pdf->SetXY($izquierda, $y);
+        $pdf->Cell(36, 6, $etiquetaIzq . ':', 0, 0);
+        $pdf->SetFont('dejavusans', '', 10);
+        $pdf->MultiCell($mitad - 38, 6, (string) $valorIzq, 0, 'L', false, 1, $izquierda + 36, $y);
+        $altoIzq = $pdf->GetY();
+        $altoDer = $altoIzq;
+        if (trim((string) $etiquetaDer) !== '') {
+            $pdf->SetFont('dejavusans', 'B', 10);
+            $pdf->SetXY($izquierda + $mitad, $y);
+            $pdf->Cell(36, 6, $etiquetaDer . ':', 0, 0);
+            $pdf->SetFont('dejavusans', '', 10);
+            $pdf->MultiCell($mitad - 38, 6, (string) $valorDer, 0, 'L', false, 1, $izquierda + $mitad + 36, $y);
+            $altoDer = $pdf->GetY();
+        }
+        $pdf->SetY(max($altoIzq, $altoDer));
+    }
 }
